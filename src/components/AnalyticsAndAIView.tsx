@@ -1,0 +1,1409 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  BarChart3,
+  ClipboardList,
+  Lock,
+  Minus,
+  Play,
+  Plus,
+  Search,
+  Sliders,
+  Upload,
+  Video,
+  Zap,
+} from 'lucide-react';
+import type { AuthSession, MatchEvent, Player, PublicTournamentState } from '../types';
+import { FutCard } from './FutCard';
+import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
+import { TeamLogo } from './TeamLogo';
+
+interface AnalyticsAndAIViewProps {
+  state: PublicTournamentState;
+  session: AuthSession | null;
+  token: string | null;
+  onOpenLogin: () => void;
+  onRefreshState: () => void;
+}
+
+const SAMPLE_CLIPS = [
+  {
+    id: 'clip-1',
+    label: 'Klip 1 · Pressing Tinggi & Gol Transisi Cepat (Babak 1)',
+    prompt: 'Analisis efektivitas high-pressing 1-2-1 saat lawan membangun serangan dari kiper, kecepatan transisi bertahan ke menyerang, dan penyelesaian akhir pivot.',
+  },
+  {
+    id: 'clip-2',
+    label: 'Klip 2 · Skema Bola Mati & Rotasi Flank (Babak 2)',
+    prompt: 'Evaluasi pergerakan rotasi dua flank membuka ruang tembak di second post serta pengawalan zona saat menghadapi tendangan sudut lawan.',
+  },
+  {
+    id: 'clip-3',
+    label: 'Klip 3 · Situasi Power Play 5 Menit Terakhir',
+    prompt: 'Tinjau risiko kehilangan bola saat skema power play, akurasi umpan diagonal, dan refleks penjaga gawang menutup sudut tembak.',
+  },
+];
+
+export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
+  state,
+  session,
+  token,
+  onOpenLogin,
+  onRefreshState,
+}) => {
+  const [subTab, setSubTab] = useState<'ai_video' | 'pro_stats' | 'fut_editor'>('ai_video');
+  const [selectedMatchId, setSelectedMatchId] = useState<string>(state.matches[0]?.id ?? '');
+  const [focusTeamId, setFocusTeamId] = useState<string>(state.teams[0]?.id ?? '');
+  const [selectedClipId, setSelectedClipId] = useState<string>(SAMPLE_CLIPS[0].id);
+  const [tacticalPrompt, setTacticalPrompt] = useState<string>(SAMPLE_CLIPS[0].prompt);
+  const [uploadedMedia, setUploadedMedia] = useState<{ base64: string; mimeType: string; name: string } | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // Pro stats inputs
+  const [eventPlayerId, setEventPlayerId] = useState<string>('');
+  const [eventTeamId, setEventTeamId] = useState<string>('');
+  const [eventType, setEventType] = useState<MatchEvent['type']>('goal');
+  const [eventMinute, setEventMinute] = useState<number>(15);
+  const [eventNote, setEventNote] = useState<string>('');
+  const [eventPlayerSearch, setEventPlayerSearch] = useState<string>('');
+  const [rapidLogMode, setRapidLogMode] = useState<boolean>(false);
+  const [statsSaving, setStatsSaving] = useState(false);
+  const [statsFeedback, setStatsFeedback] = useState<string | null>(null);
+
+  // FUT editor
+  const [futPlayerId, setFutPlayerId] = useState<string>(state.players[0]?.id ?? '');
+  const [futAttrs, setFutAttrs] = useState<Player['fut']['attributes']>(
+    state.players[0]?.fut.attributes ?? { pac: 80, sho: 80, pas: 80, dri: 80, def: 75, phy: 78 }
+  );
+  const [futTier, setFutTier] = useState<Player['fut']['cardTier']>(state.players[0]?.fut.cardTier ?? 'gold');
+
+  const canEditStats = session?.role === 'admin' || session?.role === 'stats';
+
+  const teamMap = useMemo(() => new Map(state.teams.map((t) => [t.id, t])), [state.teams]);
+  const playerMap = useMemo(() => new Map(state.players.map((p) => [p.id, p])), [state.players]);
+
+  const selectedMatch = useMemo(
+    () => state.matches.find((m) => m.id === selectedMatchId) || state.matches[0],
+    [state.matches, selectedMatchId]
+  );
+
+  const focusTeam = useMemo(
+    () => state.teams.find((t) => t.id === focusTeamId) || state.teams[0],
+    [state.teams, focusTeamId]
+  );
+
+  const homeTeam = selectedMatch ? teamMap.get(selectedMatch.homeTeamId) : undefined;
+  const awayTeam = selectedMatch ? teamMap.get(selectedMatch.awayTeamId) : undefined;
+
+  const { homeRoster, awayRoster, homePlayers, awayPlayers } = useMemo(() => {
+    if (!selectedMatch) {
+      return {
+        homeRoster: [] as Player[],
+        awayRoster: [] as Player[],
+        homePlayers: [] as Player[],
+        awayPlayers: [] as Player[],
+      };
+    }
+    const homeStarters = new Set(selectedMatch.homeLineup?.starters ?? []);
+    const awayStarters = new Set(selectedMatch.awayLineup?.starters ?? []);
+    const q = eventPlayerSearch.trim().toLowerCase();
+
+    const sortRoster = (teamId: string, starterSet: Set<string>) =>
+      state.players
+        .filter((p) => p.teamId === teamId)
+        .sort((a, b) => {
+          const aStarter = starterSet.has(a.id) ? 0 : 1;
+          const bStarter = starterSet.has(b.id) ? 0 : 1;
+          if (aStarter !== bStarter) return aStarter - bStarter;
+          return a.jerseyNumber - b.jerseyNumber;
+        });
+
+    const filterRoster = (roster: Player[]) => {
+      if (!q) return roster;
+      return roster.filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          String(p.jerseyNumber).includes(q) ||
+          p.position.toLowerCase().includes(q)
+      );
+    };
+
+    const hRoster = sortRoster(selectedMatch.homeTeamId, homeStarters);
+    const aRoster = sortRoster(selectedMatch.awayTeamId, awayStarters);
+
+    return {
+      homeRoster: hRoster,
+      awayRoster: aRoster,
+      homePlayers: filterRoster(hRoster),
+      awayPlayers: filterRoster(aRoster),
+    };
+  }, [selectedMatch, state.players, eventPlayerSearch]);
+
+  const futSelectedPlayer = useMemo(
+    () => state.players.find((p) => p.id === futPlayerId) || state.players[0],
+    [state.players, futPlayerId]
+  );
+
+  const handleSelectFutPlayer = (id: string) => {
+    setFutPlayerId(id);
+    const p = playerMap.get(id);
+    if (p) {
+      setFutAttrs({ ...p.fut.attributes });
+      setFutTier(p.fut.cardTier);
+    }
+  };
+
+  const handleMediaFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 9 * 1024 * 1024) {
+      setAiError('Ukuran file video/gambar maksimal 9 MB untuk analisis langsung.');
+      return;
+    }
+    setAiError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const commaIdx = result.indexOf(',');
+      const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
+      setUploadedMedia({ base64, mimeType: file.type || 'video/mp4', name: file.name });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunAiAnalysis = async () => {
+    if (!selectedMatch) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const clipObj = SAMPLE_CLIPS.find((c) => c.id === selectedClipId);
+      const res = await fetch('/api/ai/analyze-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchId: selectedMatch.id,
+          focusTeamId: focusTeam?.id,
+          tacticalPrompt,
+          clipLabel: uploadedMedia ? `Video/Media: ${uploadedMedia.name}` : clipObj?.label,
+          mediaBase64: uploadedMedia?.base64,
+          mediaMimeType: uploadedMedia?.mimeType,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal memproses analisis AI.');
+      }
+      onRefreshState();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Terjadi kesalahan saat menganalisis laga.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleUpdateMatchStats = async (patch: Record<string, unknown>) => {
+    if (!selectedMatch || !token) return;
+    setStatsSaving(true);
+    setStatsFeedback(null);
+    try {
+      const res = await fetch(`/api/matches/${selectedMatch.id}/stats`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan statistik.');
+      setStatsFeedback('Statistik pertandingan tersimpan & tersinkronisasi real-time.');
+      onRefreshState();
+    } catch (err) {
+      setStatsFeedback(err instanceof Error ? err.message : 'Gagal menyimpan.');
+    } finally {
+      setStatsSaving(false);
+    }
+  };
+
+  const EVENT_ACTIONS: {
+    type: MatchEvent['type'];
+    label: string;
+    shortLabel: string;
+    btnClass: string;
+    activeClass: string;
+  }[] = [
+    {
+      type: 'goal',
+      label: 'Gol (+1)',
+      shortLabel: 'Gol',
+      btnClass: 'border-emerald-200 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-900',
+      activeClass: 'border-emerald-600 bg-emerald-600 text-white',
+    },
+    {
+      type: 'assist',
+      label: 'Assist',
+      shortLabel: 'Assist',
+      btnClass: 'border-indigo-200 bg-indigo-50 hover:bg-indigo-600 hover:text-white text-indigo-900',
+      activeClass: 'border-indigo-600 bg-indigo-600 text-white',
+    },
+    {
+      type: 'save',
+      label: 'Save Kiper',
+      shortLabel: 'Save Kiper',
+      btnClass: 'border-sky-200 bg-sky-50 hover:bg-sky-600 hover:text-white text-sky-900',
+      activeClass: 'border-sky-600 bg-sky-600 text-white',
+    },
+    {
+      type: 'yellow_card',
+      label: 'Kartu Kuning',
+      shortLabel: 'Kartu Kuning',
+      btnClass: 'border-amber-200 bg-amber-50 hover:bg-amber-500 hover:text-white text-amber-900',
+      activeClass: 'border-amber-500 bg-amber-500 text-white',
+    },
+    {
+      type: 'red_card',
+      label: 'Kartu Merah',
+      shortLabel: 'Kartu Merah',
+      btnClass: 'border-red-200 bg-red-50 hover:bg-red-600 hover:text-white text-red-900',
+      activeClass: 'border-red-600 bg-red-600 text-white',
+    },
+    {
+      type: 'foul',
+      label: 'Pelanggaran',
+      shortLabel: 'Pelanggaran',
+      btnClass: 'border-slate-200 bg-slate-100 hover:bg-slate-800 hover:text-white text-slate-800',
+      activeClass: 'border-slate-900 bg-slate-900 text-white',
+    },
+  ];
+
+  const handleQuickRecordEvent = async (
+    targetPlayer: Player,
+    typeToLog: MatchEvent['type']
+  ) => {
+    if (!canEditStats || !selectedMatch || statsSaving) return;
+    const clampedMinute = Math.max(1, Math.min(60, Number(eventMinute) || 1));
+    await handleUpdateMatchStats({
+      newEvent: {
+        minute: clampedMinute,
+        teamId: targetPlayer.teamId,
+        playerId: targetPlayer.id,
+        type: typeToLog,
+        note: eventNote.trim(),
+      },
+    });
+    setEventNote('');
+  };
+
+  const handleSaveFut = async () => {
+    if (!futSelectedPlayer || !token) return;
+    setStatsSaving(true);
+    setStatsFeedback(null);
+    try {
+      const res = await fetch(`/api/players/${futSelectedPlayer.id}/fut`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ attributes: futAttrs, cardTier: futTier }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal memperbarui Kartu FUT.');
+      setStatsFeedback(`Kartu FUT ${futSelectedPlayer.fullName} berhasil diperbarui.`);
+      onRefreshState();
+    } catch (err) {
+      setStatsFeedback(err instanceof Error ? err.message : 'Gagal menyimpan.');
+    } finally {
+      setStatsSaving(false);
+    }
+  };
+
+  const activeAnalysis = selectedMatch?.aiAnalysis;
+  const futPreviewPlayer: Player | undefined = futSelectedPlayer
+    ? {
+        ...futSelectedPlayer,
+        fut: {
+          ovr: Math.round(
+            (futAttrs.pac + futAttrs.sho + futAttrs.pas + futAttrs.dri + futAttrs.def + futAttrs.phy) / 6
+          ),
+          cardTier: futTier,
+          attributes: futAttrs,
+        },
+      }
+    : undefined;
+
+  return (
+    <div className="space-y-8 pb-6">
+      {/* Header & Mode Switcher */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-indigo-600">Pusat Analitik & Tim Statistik Profesional</p>
+          <h1 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
+            Analisis Pertandingan AI, Grafik Performa & Kartu FUT
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
+          <button
+            type="button"
+            onClick={() => setSubTab('ai_video')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              subTab === 'ai_video' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Video className="w-3.5 h-3.5" /> Analisis Video AI
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('pro_stats')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              subTab === 'pro_stats' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" /> Input Tim Statistik
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('fut_editor')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              subTab === 'fut_editor' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" /> Kartu FUT Pemain
+          </button>
+        </div>
+      </section>
+
+      {/* TAB 1: AI VIDEO ANALYSIS + COACH TRAINING RECOMMENDATIONS */}
+      {subTab === 'ai_video' && (
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
+              <select
+                value={selectedMatch?.id ?? ''}
+                onChange={(e) => {
+                  setSelectedMatchId(e.target.value);
+                  const m = state.matches.find((x) => x.id === e.target.value);
+                  if (m) setFocusTeamId(m.homeTeamId);
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {state.matches.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.roundLabel} — {teamMap.get(m.homeTeamId)?.shortName} vs {teamMap.get(m.awayTeamId)?.shortName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tim Fokus Evaluasi Pelatih</label>
+              <select
+                value={focusTeam?.id ?? ''}
+                onChange={(e) => setFocusTeamId(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {state.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.formation})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Unggah Video Klip Laga / Foto Situasi Lapangan (Opsional)
+              </label>
+              <label className="flex items-center justify-center gap-2 border border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-4 text-xs text-slate-600 cursor-pointer bg-slate-50">
+                <Upload className="w-4 h-4 text-indigo-600" />
+                <span className="truncate">
+                  {uploadedMedia ? `Terpilih: ${uploadedMedia.name}` : 'Pilih Video MP4/WebM atau Foto Laga (Maks 9MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,image/jpeg,image/png"
+                  onChange={handleMediaFileChange}
+                  className="hidden"
+                />
+              </label>
+              {uploadedMedia && (
+                <button
+                  type="button"
+                  onClick={() => setUploadedMedia(null)}
+                  className="mt-1.5 text-xs text-red-600 hover:underline cursor-pointer"
+                >
+                  Hapus media terunggah
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Atau Pilih Skenario Klip Laga</label>
+              <select
+                value={selectedClipId}
+                onChange={(e) => {
+                  setSelectedClipId(e.target.value);
+                  const found = SAMPLE_CLIPS.find((c) => c.id === e.target.value);
+                  if (found) setTacticalPrompt(found.prompt);
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {SAMPLE_CLIPS.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Fokus Pengamatan Taktik</label>
+              <textarea
+                rows={3}
+                value={tacticalPrompt}
+                onChange={(e) => setTacticalPrompt(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            {aiError && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {aiError}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleRunAiAnalysis}
+              disabled={aiLoading}
+              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <Play className="w-4 h-4" />
+              {aiLoading ? 'Menganalisis Video & Statistik...' : 'Jalankan Analisis Video AI'}
+            </button>
+          </div>
+
+          <div className="lg:col-span-7 space-y-5">
+            {activeAnalysis ? (
+              <>
+                <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <p className="text-xs font-semibold text-indigo-600">{activeAnalysis.sourceLabel}</p>
+                      <h3 className="font-display text-lg font-bold text-slate-900">Ringkasan Taktik & Deteksi Event AI</h3>
+                    </div>
+                    <span className="text-xs font-medium text-slate-500">
+                      Fokus Utama: {activeAnalysis.recommendedFocus}
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-slate-700 leading-relaxed">{activeAnalysis.summary}</p>
+
+                  <div className="grid md:grid-cols-2 gap-4 pt-2">
+                    <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+                      <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Temuan Taktik</h4>
+                      <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+                        {activeAnalysis.tacticalFindings?.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+                      <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Event Kunci Terdeteksi</h4>
+                      <div className="space-y-2 text-xs">
+                        {activeAnalysis.keyEventsDetected?.map((ev, i) => (
+                          <div key={i} className="border-b border-slate-200/70 pb-1.5 last:border-0">
+                            <span className="font-mono font-bold text-indigo-700">{ev.timestamp}</span> ·{' '}
+                            <span className="font-semibold text-slate-900">{ev.eventType}</span>
+                            <p className="text-slate-600 mt-0.5">{ev.detail}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coach Training Program Recommendation */}
+                {activeAnalysis.trainingProgram && (
+                  <div className="bg-white border border-emerald-200 rounded-2xl p-5 md:p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                      <div className="flex items-center gap-2">
+                        <ClipboardList className="w-5 h-5 text-emerald-700" />
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-700">Rekomendasi Program Latihan Pelatih</p>
+                          <h3 className="font-display text-lg font-bold text-slate-900">
+                            {activeAnalysis.trainingProgram.sessionTitle}
+                          </h3>
+                        </div>
+                      </div>
+                      <div className="text-right text-xs text-slate-600 font-mono">
+                        <p className="font-bold text-slate-900">{activeAnalysis.trainingProgram.totalDurationMinutes} Menit</p>
+                        <p>Intensitas: {activeAnalysis.trainingProgram.intensityLevel}</p>
+                      </div>
+                    </div>
+
+                    <div className="grid md:grid-cols-2 gap-3">
+                      {activeAnalysis.trainingProgram.drills?.map((drill, idx) => (
+                        <div key={idx} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/50">
+                          <div className="flex items-center justify-between text-xs font-semibold">
+                            <span className="text-slate-900">{drill.title}</span>
+                            <span className="font-mono text-emerald-700">{drill.durationMinutes} mnt</span>
+                          </div>
+                          <p className="text-[11px] font-medium text-indigo-600 mt-0.5">{drill.focusArea}</p>
+                          <p className="text-xs text-slate-600 mt-1.5">{drill.description}</p>
+                          <p className="text-[11px] font-semibold text-slate-800 mt-2">
+                            Target: {drill.targetMetric}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+                      <strong>Target Evaluasi Laga Berikutnya:</strong> {activeAnalysis.trainingProgram.nextMatchTarget}
+                    </div>
+                  </div>
+                )}
+
+                {activeAnalysis.playerAttributeSuggestions?.length > 0 && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-5">
+                    <h4 className="font-display font-bold text-sm text-slate-900 mb-3">
+                      Rekomendasi Penyesuaian Atribut FUT Pemain
+                    </h4>
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      {activeAnalysis.playerAttributeSuggestions.map((s, idx) => (
+                        <div key={idx} className="border border-slate-200 rounded-xl p-3 text-xs">
+                          <div className="flex items-center justify-between font-bold">
+                            <span className="text-slate-900">{s.playerName}</span>
+                            <span className="font-mono text-emerald-700">
+                              {s.suggestedOvrDelta >= 0 ? `+${s.suggestedOvrDelta}` : s.suggestedOvrDelta} OVR
+                            </span>
+                          </div>
+                          <p className="text-slate-600 mt-1">{s.highlightNote}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
+                <BarChart3 className="w-8 h-8 text-indigo-600 mx-auto" />
+                <h3 className="font-display text-lg font-bold text-slate-900">Belum Ada Laporan Analisis AI pada Laga Ini</h3>
+                <p className="text-sm text-slate-500 max-w-md mx-auto">
+                  Pilih pertandingan & unggah video klip atau gunakan skenario preset di panel kiri, lalu klik &quot;Jalankan Analisis Video AI&quot; untuk menghasilkan evaluasi taktik dan program latihan pelatih.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: PRO STATS INPUT */}
+      {subTab === 'pro_stats' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-6">
+          {!canEditStats && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-amber-900">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>Mode hanya-baca. Masuk sebagai <strong>Admin</strong> atau <strong>Tim Statistik</strong> untuk mencatat statistik laga secara real-time.</span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+              >
+                Masuk dengan Kode Akses
+              </button>
+            </div>
+          )}
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
+              <select
+                value={selectedMatch?.id ?? ''}
+                onChange={(e) => {
+                  setSelectedMatchId(e.target.value);
+                  setEventPlayerId('');
+                  setEventTeamId('');
+                  setEventPlayerSearch('');
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {state.matches.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.roundLabel} — {teamMap.get(m.homeTeamId)?.shortName} ({m.homeScore}) vs ({m.awayScore}) {teamMap.get(m.awayTeamId)?.shortName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {selectedMatch && (
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Status Laga</label>
+                  <select
+                    disabled={!canEditStats || statsSaving}
+                    value={selectedMatch.status}
+                    onChange={(e) => handleUpdateMatchStats({ status: e.target.value })}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white disabled:opacity-60"
+                  >
+                    <option value="scheduled">Terjadwal</option>
+                    <option value="live">LIVE Berlangsung</option>
+                    <option value="finished">Selesai</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Skor {teamMap.get(selectedMatch.homeTeamId)?.shortName}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canEditStats}
+                    value={selectedMatch.homeScore}
+                    onChange={(e) => handleUpdateMatchStats({ homeScore: Number(e.target.value) })}
+                    className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Skor {teamMap.get(selectedMatch.awayTeamId)?.shortName}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canEditStats}
+                    value={selectedMatch.awayScore}
+                    onChange={(e) => handleUpdateMatchStats({ awayScore: Number(e.target.value) })}
+                    className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {selectedMatch && (
+            <div className="grid lg:grid-cols-12 gap-6 pt-2 items-start">
+              {/* Match Team Stats Editor */}
+              <div className="lg:col-span-5 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                  <h3 className="font-display font-bold text-sm text-slate-900">
+                    Statistik Tim Pertandingan
+                  </h3>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {homeTeam?.shortName ?? 'KDG'} vs {awayTeam?.shortName ?? 'TDG'}
+                  </span>
+                </div>
+                {(
+                  [
+                    { key: 'possession', label: 'Penguasaan Bola (%)' },
+                    { key: 'shotsOnTarget', label: 'Shot On Target' },
+                    { key: 'shotsOffTarget', label: 'Shot Off Target' },
+                    { key: 'passAccuracy', label: 'Akurasi Umpan (%)' },
+                    { key: 'intercepts', label: 'Intercept / Tackle' },
+                    { key: 'saves', label: 'Save Kiper' },
+                    { key: 'fouls', label: 'Pelanggaran (Foul)' },
+                  ] as const
+                ).map((stat) => (
+                  <div key={stat.key} className="grid grid-cols-3 items-center gap-2 text-xs">
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canEditStats}
+                      value={selectedMatch.teamStats.home[stat.key]}
+                      onChange={(e) =>
+                        handleUpdateMatchStats({
+                          teamStats: { home: { [stat.key]: Number(e.target.value) } },
+                        })
+                      }
+                      className="rounded border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-center"
+                    />
+                    <span className="text-center font-medium text-slate-600">{stat.label}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canEditStats}
+                      value={selectedMatch.teamStats.away[stat.key]}
+                      onChange={(e) =>
+                        handleUpdateMatchStats({
+                          teamStats: { away: { [stat.key]: Number(e.target.value) } },
+                        })
+                      }
+                      className="rounded border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-center"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Event Logger: Split Kandang & Tandang + Fast 1-Tap Logging */}
+              <div className="lg:col-span-7 border border-slate-200 rounded-xl p-4 md:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-slate-900">
+                      Catat Event Pertandingan
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      {rapidLogMode
+                        ? 'Mode 1-Klik Aktif: pilih jenis event, lalu klik pemain untuk langsung mencatat'
+                        : 'Pilih pemain Kandang atau Tandang, lalu klik jenis event untuk mencatat'}
+                    </p>
+                  </div>
+
+                  {/* Mode Switcher */}
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setRapidLogMode(false)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        !rapidLogMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      Pilih Pemain → Event
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRapidLogMode(true)}
+                      className={`px-2.5 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                        rapidLogMode ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'
+                      }`}
+                    >
+                      <Zap className="w-3 h-3" /> 1-Klik Cepat
+                    </button>
+                  </div>
+                </div>
+
+                {/* Minute + Quick Search + Note Row */}
+                <div className="grid sm:grid-cols-12 gap-3 text-xs items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block font-semibold text-slate-700 mb-1">Menit Ke-</label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!canEditStats}
+                        onClick={() => setEventMinute((m) => Math.max(1, (Number(m) || 1) - 1))}
+                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                        title="Kurangi 1 menit"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        disabled={!canEditStats}
+                        value={eventMinute}
+                        onChange={(e) => setEventMinute(Number(e.target.value))}
+                        className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono tabular-nums font-bold text-center"
+                      />
+                      <button
+                        type="button"
+                        disabled={!canEditStats}
+                        onClick={() => setEventMinute((m) => Math.min(60, (Number(m) || 1) + 1))}
+                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                        title="Tambah 1 menit"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Cari Pemain (# / Nama)
+                    </label>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                      <input
+                        type="text"
+                        value={eventPlayerSearch}
+                        onChange={(e) => setEventPlayerSearch(e.target.value)}
+                        placeholder="No. punggung atau nama..."
+                        className="w-full rounded-lg border border-slate-300 pl-8 pr-2.5 py-1.5 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Catatan (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canEditStats}
+                      value={eventNote}
+                      onChange={(e) => setEventNote(e.target.value)}
+                      placeholder="Mis. Second post / counter"
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Minute Jump Bar */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-medium mr-1">Menit Cepat:</span>
+                  {[5, 10, 15, 20, 25, 30, 35, 40].map((mVal) => (
+                    <button
+                      key={mVal}
+                      type="button"
+                      disabled={!canEditStats}
+                      onClick={() => setEventMinute(mVal)}
+                      className={`px-2 py-0.5 rounded font-mono tabular-nums font-semibold border cursor-pointer disabled:opacity-50 transition-colors ${
+                        eventMinute === mVal
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {mVal}&apos;
+                    </button>
+                  ))}
+                </div>
+
+                {/* Rapid Mode Event Pre-Selector (shown right above players in rapid mode) */}
+                {rapidLogMode && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-emerald-800">
+                      1. Pilih Jenis Event Aktif (lalu langsung klik pemain di bawah):
+                    </p>
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      {EVENT_ACTIONS.map((act) => (
+                        <button
+                          key={act.type}
+                          type="button"
+                          disabled={!canEditStats}
+                          onClick={() => setEventType(act.type)}
+                          className={`px-2 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50 ${
+                            eventType === act.type ? act.activeClass : act.btnClass
+                          }`}
+                        >
+                          {act.shortLabel}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Two-Column Split: Kandang (Home) vs Tandang (Away) Players */}
+                <div className="grid md:grid-cols-2 gap-3 pt-1">
+                  {/* KANDANG (HOME) */}
+                  <div className="border border-emerald-200/80 rounded-xl p-3 bg-emerald-50/25 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-200/60">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {homeTeam && <TeamLogo team={homeTeam} size="sm" />}
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 leading-none">
+                            Tim Kandang
+                          </p>
+                          <p className="font-display font-bold text-xs text-slate-900 truncate mt-0.5">
+                            {homeTeam?.name ?? 'Kandang'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono tabular-nums font-bold text-base text-emerald-800 shrink-0">
+                        {selectedMatch.homeScore}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-emerald-900 mb-1">
+                        Dropdown Pemain Kandang
+                      </label>
+                      <select
+                        disabled={!canEditStats || statsSaving}
+                        value={
+                          homeRoster.some((p) => p.id === eventPlayerId) ? eventPlayerId : ''
+                        }
+                        onChange={(e) => {
+                          const pid = e.target.value;
+                          setEventPlayerId(pid);
+                          const p = playerMap.get(pid);
+                          if (p) {
+                            setEventTeamId(p.teamId);
+                            if (rapidLogMode) {
+                              void handleQuickRecordEvent(p, eventType);
+                            }
+                          }
+                        }}
+                        className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50"
+                      >
+                        <option value="">-- Pilih Pemain {homeTeam?.shortName ?? 'Kandang'} --</option>
+                        {homeRoster.map((p) => {
+                          const isStarter = selectedMatch.homeLineup?.starters?.includes(p.id);
+                          return (
+                            <option key={p.id} value={p.id}>
+                              #{p.jerseyNumber} {p.fullName} ({p.position}
+                              {isStarter ? ' · Inti' : ''})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {homePlayers.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-4 text-center">
+                        Tidak ada pemain kandang ditemukan.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+                        {homePlayers.map((p) => {
+                          const isSelected = eventPlayerId === p.id;
+                          const isStarter = selectedMatch.homeLineup?.starters?.includes(p.id);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              disabled={!canEditStats || statsSaving}
+                              onClick={() => {
+                                setEventPlayerId(p.id);
+                                setEventTeamId(p.teamId);
+                                if (rapidLogMode) {
+                                  void handleQuickRecordEvent(p, eventType);
+                                }
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                                isSelected
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                                  : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`font-mono tabular-nums font-bold text-[11px] w-7 shrink-0 ${
+                                    isSelected ? 'text-emerald-100' : 'text-emerald-700'
+                                  }`}
+                                >
+                                  #{p.jerseyNumber}
+                                </span>
+                                <span className="font-semibold truncate">{p.fullName}</span>
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono shrink-0 ${
+                                  isSelected ? 'text-emerald-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {p.position}
+                                {isStarter ? ' · Inti' : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* TANDANG (AWAY) */}
+                  <div className="border border-indigo-200/80 rounded-xl p-3 bg-indigo-50/25 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-indigo-200/60">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {awayTeam && <TeamLogo team={awayTeam} size="sm" />}
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 leading-none">
+                            Tim Tandang
+                          </p>
+                          <p className="font-display font-bold text-xs text-slate-900 truncate mt-0.5">
+                            {awayTeam?.name ?? 'Tandang'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono tabular-nums font-bold text-base text-indigo-800 shrink-0">
+                        {selectedMatch.awayScore}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-indigo-900 mb-1">
+                        Dropdown Pemain Tandang
+                      </label>
+                      <select
+                        disabled={!canEditStats || statsSaving}
+                        value={
+                          awayRoster.some((p) => p.id === eventPlayerId) ? eventPlayerId : ''
+                        }
+                        onChange={(e) => {
+                          const pid = e.target.value;
+                          setEventPlayerId(pid);
+                          const p = playerMap.get(pid);
+                          if (p) {
+                            setEventTeamId(p.teamId);
+                            if (rapidLogMode) {
+                              void handleQuickRecordEvent(p, eventType);
+                            }
+                          }
+                        }}
+                        className="w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50"
+                      >
+                        <option value="">-- Pilih Pemain {awayTeam?.shortName ?? 'Tandang'} --</option>
+                        {awayRoster.map((p) => {
+                          const isStarter = selectedMatch.awayLineup?.starters?.includes(p.id);
+                          return (
+                            <option key={p.id} value={p.id}>
+                              #{p.jerseyNumber} {p.fullName} ({p.position}
+                              {isStarter ? ' · Inti' : ''})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {awayPlayers.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-4 text-center">
+                        Tidak ada pemain tandang ditemukan.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+                        {awayPlayers.map((p) => {
+                          const isSelected = eventPlayerId === p.id;
+                          const isStarter = selectedMatch.awayLineup?.starters?.includes(p.id);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              disabled={!canEditStats || statsSaving}
+                              onClick={() => {
+                                setEventPlayerId(p.id);
+                                setEventTeamId(p.teamId);
+                                if (rapidLogMode) {
+                                  void handleQuickRecordEvent(p, eventType);
+                                }
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                  : 'bg-white text-slate-800 border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`font-mono tabular-nums font-bold text-[11px] w-7 shrink-0 ${
+                                    isSelected ? 'text-indigo-100' : 'text-indigo-700'
+                                  }`}
+                                >
+                                  #{p.jerseyNumber}
+                                </span>
+                                <span className="font-semibold truncate">{p.fullName}</span>
+                              </span>
+                              <span
+                                className={`text-[10px] font-mono shrink-0 ${
+                                  isSelected ? 'text-indigo-100' : 'text-slate-500'
+                                }`}
+                              >
+                                {p.position}
+                                {isStarter ? ' · Inti' : ''}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Standard 2-Step Action Strip (Select Player -> Click 1 of 6 Event Buttons) */}
+                {!rapidLogMode && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                    {(() => {
+                      const activePlayer = eventPlayerId ? playerMap.get(eventPlayerId) : undefined;
+                      const isHomePlayer = activePlayer?.teamId === selectedMatch.homeTeamId;
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-600">
+                            {activePlayer ? (
+                              <>
+                                Pemain Terpilih:{' '}
+                                <strong className="text-slate-900">
+                                  #{activePlayer.jerseyNumber} {activePlayer.fullName}
+                                </strong>{' '}
+                                <span className="text-slate-400">·</span>{' '}
+                                <span
+                                  className={`font-semibold ${
+                                    isHomePlayer ? 'text-emerald-700' : 'text-indigo-700'
+                                  }`}
+                                >
+                                  {isHomePlayer ? 'Kandang' : 'Tandang'} ({teamMap.get(activePlayer.teamId)?.shortName})
+                                </span>
+                              </>
+                            ) : (
+                              'Klik salah satu pemain Kandang atau Tandang di atas, lalu pilih jenis event:'
+                            )}
+                          </span>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                            Menit {eventMinute}&apos;
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {EVENT_ACTIONS.map((act) => {
+                        const activePlayer = eventPlayerId ? playerMap.get(eventPlayerId) : undefined;
+                        return (
+                          <button
+                            key={act.type}
+                            type="button"
+                            disabled={!canEditStats || !activePlayer || statsSaving}
+                            onClick={() => {
+                              if (activePlayer) {
+                                setEventType(act.type);
+                                void handleQuickRecordEvent(activePlayer, act.type);
+                              }
+                            }}
+                            className={`px-3 py-2.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${act.btnClass}`}
+                          >
+                            {act.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Recorded Events Timeline (Newest First) */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">
+                      Riwayat Event Laga ({selectedMatch.events.length})
+                    </span>
+                    <span className="text-[11px] text-slate-400">Terbaru di atas</span>
+                  </div>
+
+                  {selectedMatch.events.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-3 text-center">
+                      Belum ada event tercatat pada pertandingan ini.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                      {[...selectedMatch.events].reverse().map((ev) => {
+                        const evPlayer = playerMap.get(ev.playerId);
+                        const evTeam = teamMap.get(ev.teamId);
+                        const isHomeSide = ev.teamId === selectedMatch.homeTeamId;
+                        const evMeta = EVENT_ACTIONS.find((a) => a.type === ev.type);
+                        return (
+                          <div
+                            key={ev.id}
+                            className="py-2 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <strong className="font-mono tabular-nums text-slate-900">
+                                  {ev.minute}&apos;
+                                </strong>
+                                <span className="text-slate-300">·</span>
+                                <span className="font-semibold text-slate-900">
+                                  {evMeta?.shortLabel ?? ev.type.replace('_', ' ')}
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span
+                                  className={`font-semibold ${
+                                    isHomeSide ? 'text-emerald-700' : 'text-indigo-700'
+                                  }`}
+                                >
+                                  {isHomeSide ? 'Kandang' : 'Tandang'} ({evTeam?.shortName})
+                                </span>
+                                <span className="text-slate-300">·</span>
+                                <span className="text-slate-800 truncate">
+                                  {evPlayer
+                                    ? `#${evPlayer.jerseyNumber} ${evPlayer.fullName}`
+                                    : 'Pemain'}
+                                </span>
+                              </div>
+                              {ev.note && (
+                                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                  Catatan: {ev.note}
+                                </p>
+                              )}
+                            </div>
+                            {canEditStats && (
+                              <button
+                                type="button"
+                                disabled={statsSaving}
+                                onClick={() => handleUpdateMatchStats({ removeEventId: ev.id })}
+                                className="text-red-600 hover:underline font-medium shrink-0 cursor-pointer disabled:opacity-50"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {statsFeedback && (
+            <p className="text-xs font-semibold text-emerald-700">{statsFeedback}</p>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: FUT PLAYER CARD EDITOR */}
+      {subTab === 'fut_editor' && futPreviewPlayer && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 grid lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-4 flex flex-col items-center gap-4">
+            <div className="w-full">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pemain</label>
+              <select
+                value={futSelectedPlayer?.id ?? ''}
+                onChange={(e) => handleSelectFutPlayer(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {state.players.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.fullName} ({teamMap.get(p.teamId)?.shortName} · {p.position})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <FutCard player={futPreviewPlayer} team={teamMap.get(futPreviewPlayer.teamId)} showDownload />
+          </div>
+
+          <div className="lg:col-span-8 space-y-5">
+            {!canEditStats && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
+                <span>Masuk sebagai <strong>Tim Statistik</strong> atau <strong>Admin</strong> untuk mengubah rating FUT pemain.</span>
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+                >
+                  Masuk
+                </button>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-2">Tier Kartu FUT</label>
+              <div className="flex flex-wrap gap-2">
+                {(['gold', 'emerald', 'totw', 'icon'] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    disabled={!canEditStats}
+                    onClick={() => setFutTier(tier)}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 ${
+                      futTier === tier
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    {tier.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              {(futSelectedPlayer.position === 'GK'
+                ? [
+                    { key: 'pac', label: 'DIV (Diving)' },
+                    { key: 'sho', label: 'HAN (Handling)' },
+                    { key: 'pas', label: 'KIC (Kicking)' },
+                    { key: 'dri', label: 'REF (Reflexes)' },
+                    { key: 'def', label: 'SPD (Speed)' },
+                    { key: 'phy', label: 'POS (Positioning)' },
+                  ]
+                : [
+                    { key: 'pac', label: 'PAC (Pace)' },
+                    { key: 'sho', label: 'SHO (Shooting)' },
+                    { key: 'pas', label: 'PAS (Passing)' },
+                    { key: 'dri', label: 'DRI (Dribbling)' },
+                    { key: 'def', label: 'DEF (Defending)' },
+                    { key: 'phy', label: 'PHY (Physical)' },
+                  ]
+              ).map((attr) => {
+                const k = attr.key as keyof Player['fut']['attributes'];
+                return (
+                  <div key={attr.key} className="border border-slate-200 rounded-xl p-3">
+                    <div className="flex justify-between text-xs font-semibold mb-1.5">
+                      <span className="text-slate-700">{attr.label}</span>
+                      <span className="font-mono text-emerald-700">{futAttrs[k]}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={45}
+                      max={99}
+                      disabled={!canEditStats}
+                      value={futAttrs[k]}
+                      onChange={(e) => setFutAttrs({ ...futAttrs, [k]: Number(e.target.value) })}
+                      className="w-full accent-emerald-600"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2">
+              <p className="text-xs text-slate-600">
+                Overall Rating (OVR) dihitung otomatis:{' '}
+                <strong className="font-mono text-base text-slate-900">{futPreviewPlayer.fut.ovr}</strong>
+              </p>
+              <button
+                type="button"
+                disabled={!canEditStats || statsSaving}
+                onClick={handleSaveFut}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+              >
+                Simpan Atribut FUT
+              </button>
+            </div>
+            {statsFeedback && <p className="text-xs font-semibold text-emerald-700">{statsFeedback}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* Team Performance Charts Showcase */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-900">Grafik Performa & Tren Antar Laga Tim</h2>
+            <p className="text-xs text-slate-500">Efektivitas serangan, soliditas pertahanan, akurasi passing, transisi, dan disiplin</p>
+          </div>
+          <select
+            value={focusTeam?.id ?? ''}
+            onChange={(e) => setFocusTeamId(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+          >
+            {state.teams.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {focusTeam && (
+          <div className="grid md:grid-cols-2 gap-6 items-center pt-2">
+            <div className="border border-slate-200 rounded-xl p-4">
+              <h3 className="font-display font-bold text-sm text-slate-800 mb-2">Radar Performa Terkini</h3>
+              {focusTeam.performanceHistory.length > 0 && (
+                <TeamRadarChart
+                  metrics={[
+                    { label: 'Serangan', value: focusTeam.performanceHistory.at(-1)!.attackEff },
+                    { label: 'Pertahanan', value: focusTeam.performanceHistory.at(-1)!.defenseSolid },
+                    { label: 'Passing', value: focusTeam.performanceHistory.at(-1)!.passAcc },
+                    { label: 'Transisi', value: focusTeam.performanceHistory.at(-1)!.transition },
+                    { label: 'Disiplin', value: focusTeam.performanceHistory.at(-1)!.discipline },
+                  ]}
+                />
+              )}
+            </div>
+            <div className="border border-slate-200 rounded-xl p-4">
+              <h3 className="font-display font-bold text-sm text-slate-800 mb-3">Tren Perkembangan Laga</h3>
+              <TeamTrendChart history={focusTeam.performanceHistory} />
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

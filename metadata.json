@@ -1,0 +1,8 @@
+{
+  "name": "FutsalPro Youth Analytics & Tournament Hub",
+  "description": "Sistem manajemen turnamen Ciamis Futsal League (CFL) dengan klasemen real-time, analisis video AI, kartu FUT pemain, portal tim, program latihan pelatih, serta penjualan, scan QR kamera, dan cetak tiket A4.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
