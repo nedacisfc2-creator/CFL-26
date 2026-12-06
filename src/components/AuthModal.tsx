@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Cloud, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { signInWithGooglePopup, signOutFirebase } from '../firebase';
 import type { AuthSession } from '../types';
+import { safeReadJson } from '../utils/api';
 
 interface AuthModalProps {
   open: boolean;
@@ -21,7 +22,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
     if (!open) return;
     setErrorMsg(null);
     fetch('/api/auth/status')
-      .then((r) => r.json())
+      .then((r) => (r.ok ? safeReadJson<{ adminConfigured?: boolean }>(r) : { adminConfigured: true }))
       .then((d) => {
         setAdminConfigured(Boolean(d.adminConfigured));
         if (!d.adminConfigured) {
@@ -46,8 +47,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+      if (!res.ok || !data.token || !data.session) {
         await signOutFirebase().catch(() => {});
         throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
       }
@@ -75,8 +76,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: code.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+      if (!res.ok || !data.token || !data.session) {
         throw new Error(data.error || 'Gagal memverifikasi kode akses.');
       }
       setCode('');

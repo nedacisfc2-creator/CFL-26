@@ -17,6 +17,7 @@ import type { AuthSession, MatchEvent, Player, PublicTournamentState } from '../
 import { FutCard } from './FutCard';
 import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
 import { TeamLogo } from './TeamLogo';
+import { safeReadJson } from '../utils/api';
 
 interface AnalyticsAndAIViewProps {
   state: PublicTournamentState;
@@ -190,7 +191,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           mediaMimeType: uploadedMedia?.mimeType,
         }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Gagal memproses analisis AI.');
       }
@@ -215,7 +216,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Gagal menyimpan statistik.');
       setStatsFeedback('Statistik pertandingan tersimpan & tersinkronisasi real-time.');
       onRefreshState();
@@ -308,7 +309,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         },
         body: JSON.stringify({ attributes: futAttrs, cardTier: futTier }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Gagal memperbarui Kartu FUT.');
       setStatsFeedback(`Kartu FUT ${futSelectedPlayer.fullName} berhasil diperbarui.`);
       onRefreshState();

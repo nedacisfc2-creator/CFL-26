@@ -35,6 +35,7 @@ import { FutCard } from './FutCard';
 import { JerseySvg } from './JerseySvg';
 import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
 import { TeamLogo } from './TeamLogo';
+import { safeReadJson } from '../utils/api';
 
 interface TeamPortalViewProps {
   state: PublicTournamentState;
@@ -273,28 +274,32 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
       : `/api/teams/${activeTeam.id}/players`;
     const method = editingPlayerId ? 'PUT' : 'POST';
 
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        fullName: pName,
-        birthDate: pBirth,
-        nisn: pNisn,
-        classGrade: pClass,
-        position: pPos,
-        jerseyNumber: pNum,
-        fitnessStatus: pFitness,
-        photoUrl: pPhoto,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Gagal menyimpan data pemain.');
-      return;
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          fullName: pName,
+          birthDate: pBirth,
+          nisn: pNisn,
+          classGrade: pClass,
+          position: pPos,
+          jerseyNumber: pNum,
+          fitnessStatus: pFitness,
+          photoUrl: pPhoto,
+        }),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal menyimpan data pemain.');
+        return;
+      }
+      setFeedback(editingPlayerId ? 'Data pemain diperbarui.' : 'Pemain baru ditambahkan ke skuad.');
+      resetPlayerForm();
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal terhubung ke server.');
     }
-    setFeedback(editingPlayerId ? 'Data pemain diperbarui.' : 'Pemain baru ditambahkan ke skuad.');
-    resetPlayerForm();
-    onRefreshState();
   };
 
   const handleDeletePlayer = async (playerId: string) => {
@@ -308,7 +313,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menghapus pemain dari skuad.');
         return;
       }
@@ -318,6 +323,8 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
       setConfirmDeletePlayerId(null);
       setFeedback('Pemain dihapus dari skuad.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus pemain dari skuad.');
     } finally {
       setDeletingPlayerId(null);
     }
@@ -328,54 +335,62 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
     if (!file || !token) return;
     setErrorMsg(null);
     setFeedback(null);
-    const text = await file.text();
-    const parsed = parsePlayersCsv(text);
-    if (parsed.validRows.length === 0) {
-      setErrorMsg(parsed.errors.join(' ') || 'Tidak ada baris valid pada CSV.');
-      return;
+    try {
+      const text = await file.text();
+      const parsed = parsePlayersCsv(text);
+      if (parsed.validRows.length === 0) {
+        setErrorMsg(parsed.errors.join(' ') || 'Tidak ada baris valid pada CSV.');
+        return;
+      }
+      const res = await fetch(`/api/teams/${activeTeam.id}/players/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ players: parsed.validRows }),
+      });
+      const data = await safeReadJson<{ importedCount?: number; error?: string }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal mengimpor CSV.');
+        return;
+      }
+      setFeedback(
+        `Berhasil mengimpor ${data.importedCount ?? 0} pemain.${
+          parsed.errors.length > 0 ? ` (${parsed.errors.length} baris dilewati)` : ''
+        }`
+      );
+      e.target.value = '';
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengimpor CSV.');
     }
-    const res = await fetch(`/api/teams/${activeTeam.id}/players/import`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ players: parsed.validRows }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Gagal mengimpor CSV.');
-      return;
-    }
-    setFeedback(
-      `Berhasil mengimpor ${data.importedCount} pemain.${
-        parsed.errors.length > 0 ? ` (${parsed.errors.length} baris dilewati)` : ''
-      }`
-    );
-    e.target.value = '';
-    onRefreshState();
   };
 
   const handleSaveLineup = async () => {
     if (!activeMatch || !token) return;
     setErrorMsg(null);
     setFeedback(null);
-    const res = await fetch(`/api/matches/${activeMatch.id}/lineup`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        teamId: activeTeam.id,
-        starters: startersDraft,
-        subs: subsDraft,
-        captainId: captainDraft,
-        coachOfficial: officialDraft,
-        jerseyChoice: jerseyChoiceDraft,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Gagal menyimpan DSP & jersey.');
-      return;
+    try {
+      const res = await fetch(`/api/matches/${activeMatch.id}/lineup`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          teamId: activeTeam.id,
+          starters: startersDraft,
+          subs: subsDraft,
+          captainId: captainDraft,
+          coachOfficial: officialDraft,
+          jerseyChoice: jerseyChoiceDraft,
+        }),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal menyimpan DSP & jersey.');
+        return;
+      }
+      setFeedback('Daftar Susunan Pemain (DSP) & pilihan jersey berhasil disimpan online!');
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan DSP & jersey.');
     }
-    setFeedback('Daftar Susunan Pemain (DSP) & pilihan jersey berhasil disimpan online!');
-    onRefreshState();
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -413,13 +428,15 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
           logoUrl: logoDraft,
         }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal menyimpan logo & biodata tim.');
         return;
       }
       setFeedback('Logo dan biodata tim berhasil diperbarui.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan logo & biodata tim.');
     } finally {
       setSavingProfile(false);
     }
@@ -429,22 +446,26 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
     if (!token) return;
     setErrorMsg(null);
     setFeedback(null);
-    const res = await fetch(`/api/teams/${activeTeam.id}/profile`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        formation: formationDraft,
-        tacticalNotes: notesDraft,
-        jerseys: { home: homeJerseyDraft, away: awayJerseyDraft },
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Gagal menyimpan profil taktik & jersey.');
-      return;
+    try {
+      const res = await fetch(`/api/teams/${activeTeam.id}/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          formation: formationDraft,
+          tacticalNotes: notesDraft,
+          jerseys: { home: homeJerseyDraft, away: awayJerseyDraft },
+        }),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal menyimpan profil taktik & jersey.');
+        return;
+      }
+      setFeedback('Formasi taktik dan desain jersey tim tersimpan.');
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan profil taktik & jersey.');
     }
-    setFeedback('Formasi taktik dan desain jersey tim tersimpan.');
-    onRefreshState();
   };
 
   const toggleStarter = (pid: string) => {

@@ -27,6 +27,7 @@ import { formatRupiah, resizeImageFileToDataUrl } from '../utils/tournament';
 import { downloadTicketsA4Pdf } from '../utils/ticketPdf';
 import { QrCodeSvg } from './QrCodeSvg';
 import { QrCameraScanner } from './QrCameraScanner';
+import { safeReadJson } from '../utils/api';
 
 interface PublicTicketPackage {
   key: string;
@@ -311,8 +312,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ code }),
         });
-        const data = await res.json();
-        if (!res.ok) {
+        const data = await safeReadJson<{
+          error?: string;
+          ticket?: { code: string; category: string; buyerName: string };
+        }>(res);
+        if (!res.ok || !data.ticket) {
           setScanResult({ ok: false, msg: data.error || 'Verifikasi QR Code gagal.' });
           return;
         }
@@ -322,8 +326,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         });
         setScanCode('');
         onRefreshState();
-      } catch {
-        setScanResult({ ok: false, msg: 'Gagal terhubung ke server saat validasi QR.' });
+      } catch (err) {
+        setScanResult({
+          ok: false,
+          msg: err instanceof Error ? err.message : 'Gagal terhubung ke server saat validasi QR.',
+        });
       } finally {
         setIsCheckingIn(false);
       }
@@ -347,24 +354,31 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   const handleSellTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !sellingTicket) return;
-    const res = await fetch(`/api/tickets/${sellingTicket.id}/sell`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ buyerName, buyerPhone }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setFeedback({ ok: false, msg: data.error || 'Gagal menjual tiket.' });
-      return;
+    try {
+      const res = await fetch(`/api/tickets/${sellingTicket.id}/sell`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ buyerName, buyerPhone }),
+      });
+      const data = await safeReadJson<{
+        error?: string;
+        ticket?: { code: string; buyerName: string };
+      }>(res);
+      if (!res.ok || !data.ticket) {
+        setFeedback({ ok: false, msg: data.error || 'Gagal menjual tiket.' });
+        return;
+      }
+      setFeedback({
+        ok: true,
+        msg: `Tiket ${data.ticket.code} berhasil terjual kepada ${data.ticket.buyerName}.`,
+      });
+      setSellingTicket(null);
+      setBuyerName('');
+      setBuyerPhone('');
+      onRefreshState();
+    } catch (err) {
+      setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menjual tiket.' });
     }
-    setFeedback({
-      ok: true,
-      msg: `Tiket ${data.ticket.code} berhasil terjual kepada ${data.ticket.buyerName}.`,
-    });
-    setSellingTicket(null);
-    setBuyerName('');
-    setBuyerPhone('');
-    onRefreshState();
   };
 
   const handleGenerateBatch = async () => {
@@ -391,18 +405,20 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           quantity: genQty,
         }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string; createdCount?: number }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal membuat batch tiket.' });
         return;
       }
       setFeedback({
         ok: true,
-        msg: `${data.createdCount} tiket baru dengan QR Code otomatis (${resolvedCategory} · ${formatRupiah(
+        msg: `${data.createdCount ?? 0} tiket baru dengan QR Code otomatis (${resolvedCategory} · ${formatRupiah(
           Number.isFinite(parsedPrice) ? Number(parsedPrice) : 0
         )}) berhasil dibuat.`,
       });
       onRefreshState();
+    } catch (err) {
+      setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal membuat batch tiket.' });
     } finally {
       setIsGenerating(false);
     }
@@ -417,14 +433,16 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string; deletedCode?: string }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal menghapus tiket.' });
         return;
       }
       setConfirmDeleteTicketId(null);
-      setFeedback({ ok: true, msg: `Tiket ${data.deletedCode} berhasil dihapus.` });
+      setFeedback({ ok: true, msg: `Tiket ${data.deletedCode ?? ''} berhasil dihapus.` });
       onRefreshState();
+    } catch (err) {
+      setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menghapus tiket.' });
     } finally {
       setIsDeleting(false);
     }
@@ -439,7 +457,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string; deletedCount?: number }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal menghapus batch tiket.' });
         return;
@@ -447,9 +465,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       setConfirmBulkDelete(null);
       setFeedback({
         ok: true,
-        msg: `${data.deletedCount} tiket berhasil dihapus dari daftar.`,
+        msg: `${data.deletedCount ?? 0} tiket berhasil dihapus dari daftar.`,
       });
       onRefreshState();
+    } catch (err) {
+      setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menghapus batch tiket.' });
     } finally {
       setIsDeleting(false);
     }
@@ -492,27 +512,34 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     const nextShowPrice = override?.showPrice ?? showPriceOnTicket;
     const activeForSave = nextShape === 'wristband' ? wristbandDesign : standardDesign;
 
-    const res = await fetch('/api/tickets/design', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        ticketShape: nextShape,
-        bgTemplate: activeForSave.bgTemplate,
-        customBgDataUrl: activeForSave.customBgDataUrl ?? '',
-        accentColor: activeForSave.accentColor,
-        textColor: activeForSave.textColor,
-        organizerLabel,
-        standardDesign,
-        wristbandDesign,
-        showPriceOnTicket: nextShowPrice,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/tickets/design', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          ticketShape: nextShape,
+          bgTemplate: activeForSave.bgTemplate,
+          customBgDataUrl: activeForSave.customBgDataUrl ?? '',
+          accentColor: activeForSave.accentColor,
+          textColor: activeForSave.textColor,
+          organizerLabel,
+          standardDesign,
+          wristbandDesign,
+          showPriceOnTicket: nextShowPrice,
+        }),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        setFeedback({ ok: false, msg: data.error || 'Gagal menyimpan desain tiket.' });
+        return;
+      }
       setFeedback({
         ok: true,
         msg: `Desain ${nextShape === 'wristband' ? 'Tiket Gelang (10/Hal A4)' : 'Tiket Standar (20/Hal A4)'} berhasil diperbarui.`,
       });
       onRefreshState();
+    } catch (err) {
+      setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menyimpan desain tiket.' });
     }
   };
 
@@ -558,7 +585,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ ticketingEnabled: nextVisible }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal mengubah visibilitas halaman tiket.' });
         return;
@@ -570,6 +597,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           : 'Halaman Tiket sekarang DISEMBUNYIKAN dari menu publik (hanya Admin & Petugas Tiket yang dapat mengakses).',
       });
       onRefreshState();
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Gagal mengubah visibilitas halaman tiket.',
+      });
     } finally {
       setTogglingVisibility(false);
     }
@@ -599,12 +631,12 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           buyerPhone: publicBuyerPhone,
         }),
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string; tickets?: Ticket[] }>(res);
       if (!res.ok) {
         setPublicBuyError(data.error || 'Pembelian tiket gagal.');
         return;
       }
-      const bought = (data.tickets ?? []) as Ticket[];
+      const bought = data.tickets ?? [];
       if (bought.length > 0) {
         setMyOnlineTickets((prev) => [...bought, ...prev]);
         setPurchasedReceiptTickets(bought);
@@ -613,8 +645,10 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       setPublicBuyerName('');
       setPublicBuyerPhone('');
       onRefreshState();
-    } catch {
-      setPublicBuyError('Gagal terhubung ke server. Silakan coba lagi.');
+    } catch (err) {
+      setPublicBuyError(
+        err instanceof Error ? err.message : 'Gagal terhubung ke server. Silakan coba lagi.'
+      );
     } finally {
       setPublicBuying(false);
     }

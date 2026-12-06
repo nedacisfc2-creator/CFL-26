@@ -46,6 +46,7 @@ import {
 } from '../utils/tournament';
 import { JerseySvg } from './JerseySvg';
 import { TeamLogo } from './TeamLogo';
+import { safeReadJson } from '../utils/api';
 
 interface AdminPortalViewProps {
   state: PublicTournamentState;
@@ -200,14 +201,18 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   const loadAccounts = async (): Promise<AdminAccountView[]> => {
     if (!token || !isAdmin) return [];
-    const res = await fetch('/api/admin/accounts', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const list = (data.accounts || []) as AdminAccountView[];
-      setAccounts(list);
-      return list;
+    try {
+      const res = await fetch('/api/admin/accounts', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await safeReadJson<{ accounts?: AdminAccountView[] }>(res);
+        const list = data.accounts || [];
+        setAccounts(list);
+        return list;
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar akun.');
     }
     return [];
   };
@@ -522,30 +527,37 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    const res = await fetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        name: tName,
-        subtitle: tSub,
-        venue: tVenue,
-        format: tFormat,
-        groupLegMode: tGroupLegMode,
-        halfDurationMinutes: tHalfDuration,
-        halftimeMinutes: tHalftime,
-        matchBreakMinutes: tMatchBreak,
-        scheduleStartDate: tStartDate,
-        scheduleStartTime: tStartTime,
-        leg2StartDate: tLeg2StartDate,
-        leg2StartTime: tLeg2StartTime,
-        leg2HalfDurationMinutes: tLeg2HalfDuration,
-        ticketingEnabled: tTicketing,
-        awards: tAwards,
-      }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: tName,
+          subtitle: tSub,
+          venue: tVenue,
+          format: tFormat,
+          groupLegMode: tGroupLegMode,
+          halfDurationMinutes: tHalfDuration,
+          halftimeMinutes: tHalftime,
+          matchBreakMinutes: tMatchBreak,
+          scheduleStartDate: tStartDate,
+          scheduleStartTime: tStartTime,
+          leg2StartDate: tLeg2StartDate,
+          leg2StartTime: tLeg2StartTime,
+          leg2HalfDurationMinutes: tLeg2HalfDuration,
+          ticketingEnabled: tTicketing,
+          awards: tAwards,
+        }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal menyimpan pengaturan turnamen.');
+        return;
+      }
       showMsg('Pengaturan turnamen, format kompetisi, waktu laga & status penjualan tiket diperbarui.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan turnamen.');
     }
   };
 
@@ -565,14 +577,21 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     };
     setTAwards(emptyAwards);
     if (!token) return;
-    const res = await fetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ awards: emptyAwards }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ awards: emptyAwards }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal mengosongkan penghargaan.');
+        return;
+      }
       showMsg('Penghargaan & Best 5 Futsal dikosongkan (belum ada hasil).');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengosongkan penghargaan.');
     }
   };
 
@@ -590,12 +609,14 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         }),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menyimpan pengaturan aplikasi.');
         return;
       }
       showMsg('Pengaturan aplikasi, header, footer, dan logo berhasil disimpan.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan aplikasi.');
     } finally {
       setBrandingSaving(false);
     }
@@ -622,40 +643,51 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     };
     setTBranding(resetVal);
     if (!token) return;
-    const res = await fetch('/api/admin/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ branding: resetVal }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ branding: resetVal }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal mereset pengaturan tampilan aplikasi.');
+        return;
+      }
       showMsg('Pengaturan tampilan aplikasi dikembalikan ke setelan bawaan.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset pengaturan tampilan aplikasi.');
     }
   };
 
   const handleAddTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    const res = await fetch('/api/admin/teams', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        name: newTeamName,
-        shortName: newTeamShort,
-        group: newTeamGroup,
-        coachName: newTeamCoach,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error);
-      return;
+    try {
+      const res = await fetch('/api/admin/teams', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: newTeamName,
+          shortName: newTeamShort,
+          group: newTeamGroup,
+          coachName: newTeamCoach,
+        }),
+      });
+      const data = await safeReadJson<{ error?: string; team?: { name: string } }>(res);
+      if (!res.ok || !data.team) {
+        setErrorMsg(data.error || 'Gagal menambahkan tim.');
+        return;
+      }
+      setNewTeamName('');
+      setNewTeamShort('');
+      setNewTeamCoach('');
+      showMsg(`Tim ${data.team.name} berhasil ditambahkan.`);
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan tim.');
     }
-    setNewTeamName('');
-    setNewTeamShort('');
-    setNewTeamCoach('');
-    showMsg(`Tim ${data.team.name} berhasil ditambahkan.`);
-    onRefreshState();
   };
 
   const startEditTeam = (team: Team) => {
@@ -682,14 +714,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(editTeamForm),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeReadJson<{ error?: string; team?: { name: string } }>(res);
+      if (!res.ok || !data.team) {
         setErrorMsg(data.error || 'Gagal memperbarui data tim.');
         return;
       }
       setEditingTeamId(null);
       showMsg(`Data tim ${data.team.name} berhasil diperbarui.`);
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui data tim.');
     } finally {
       setTeamActionLoading(false);
     }
@@ -703,15 +737,17 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
+      const data = await safeReadJson<{ error?: string; deletedTeamName?: string }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal menghapus tim.');
         return;
       }
       setConfirmDeleteTeamId(null);
       if (editingTeamId === teamId) setEditingTeamId(null);
-      showMsg(`Tim ${data.deletedTeamName} beserta pemain dan jadwal terkait berhasil dihapus.`);
+      showMsg(`Tim ${data.deletedTeamName ?? ''} beserta pemain dan jadwal terkait berhasil dihapus.`);
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus tim.');
     } finally {
       setTeamActionLoading(false);
     }
@@ -721,107 +757,146 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     e.preventDefault();
     if (!token) return;
     const computedEndTime = computeMatchEndTime(mTime, tHalfDuration, tHalftime);
-    const res = await fetch('/api/admin/matches', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        roundLabel: mRound,
-        homeTeamId: mHome,
-        awayTeamId: mAway,
-        date: mDate,
-        time: mTime,
-        endTime: computedEndTime,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error);
-      return;
+    try {
+      const res = await fetch('/api/admin/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          roundLabel: mRound,
+          homeTeamId: mHome,
+          awayTeamId: mAway,
+          date: mDate,
+          time: mTime,
+          endTime: computedEndTime,
+        }),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal menambahkan jadwal pertandingan.');
+        return;
+      }
+      showMsg(`Jadwal pertandingan baru (${mTime}–${computedEndTime} WIB) ditambahkan.`);
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan jadwal pertandingan.');
     }
-    showMsg(`Jadwal pertandingan baru (${mTime}–${computedEndTime} WIB) ditambahkan.`);
-    onRefreshState();
   };
 
   const handleAutoSchedule = async () => {
     if (!token) return;
-    const res = await fetch('/api/admin/matches/auto-generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        format: tFormat,
-        groupLegMode: tGroupLegMode,
-        halfDurationMinutes: tHalfDuration,
-        halftimeMinutes: tHalftime,
-        matchBreakMinutes: tMatchBreak,
-        startDate: tStartDate,
-        startTime: tStartTime,
-        leg2StartDate: tLeg2StartDate,
-        leg2StartTime: tLeg2StartTime,
-        leg2HalfDurationMinutes: tLeg2HalfDuration,
-        replaceExisting: replaceExistingSchedule,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error || 'Gagal membuat jadwal otomatis.');
-      return;
+    try {
+      const res = await fetch('/api/admin/matches/auto-generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          format: tFormat,
+          groupLegMode: tGroupLegMode,
+          halfDurationMinutes: tHalfDuration,
+          halftimeMinutes: tHalftime,
+          matchBreakMinutes: tMatchBreak,
+          startDate: tStartDate,
+          startTime: tStartTime,
+          leg2StartDate: tLeg2StartDate,
+          leg2StartTime: tLeg2StartTime,
+          leg2HalfDurationMinutes: tLeg2HalfDuration,
+          replaceExisting: replaceExistingSchedule,
+        }),
+      });
+      const data = await safeReadJson<{
+        error?: string;
+        addedCount?: number;
+        lastDate?: string;
+        lastEndTime?: string;
+      }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal membuat jadwal otomatis.');
+        return;
+      }
+      showMsg(
+        `${data.addedCount ?? 0} jadwal laga otomatis tersusun (tanpa tim bermain 2x berurutan), selesai ${data.lastDate ?? '-'} pukul ${data.lastEndTime ?? '-'} WIB.`
+      );
+      onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat jadwal otomatis.');
     }
-    showMsg(
-      `${data.addedCount} jadwal laga otomatis tersusun (tanpa tim bermain 2x berurutan), selesai ${data.lastDate} pukul ${data.lastEndTime} WIB.`
-    );
-    onRefreshState();
   };
 
   const handleResetAllMatches = async () => {
     if (!token) return;
-    const res = await fetch('/api/admin/matches/reset', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/matches/reset', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await safeReadJson<{ error?: string; resetCount?: number }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal mereset pertandingan.');
+        return;
+      }
       setConfirmMatchesAction(null);
-      showMsg(`Seluruh ${data.resetCount} pertandingan dan statistik klasemen berhasil di-reset ke 0-0 (Terjadwal).`);
+      showMsg(`Seluruh ${data.resetCount ?? 0} pertandingan dan statistik klasemen berhasil di-reset ke 0-0 (Terjadwal).`);
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset pertandingan.');
     }
   };
 
   const handleDeleteAllMatches = async () => {
     if (!token) return;
-    const res = await fetch('/api/admin/matches', {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/matches', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await safeReadJson<{ error?: string; deletedCount?: number }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal menghapus jadwal pertandingan.');
+        return;
+      }
       setConfirmMatchesAction(null);
-      showMsg(`Seluruh ${data.deletedCount} jadwal pertandingan telah dihapus.`);
+      showMsg(`Seluruh ${data.deletedCount ?? 0} jadwal pertandingan telah dihapus.`);
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus jadwal pertandingan.');
     }
   };
 
   const handleQuickScore = async (matchId: string, homeScore: number, awayScore: number, status: string) => {
     if (!token) return;
-    const res = await fetch(`/api/matches/${matchId}/stats`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ homeScore, awayScore, status }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/matches/${matchId}/stats`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ homeScore, awayScore, status }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal memperbarui skor laga.');
+        return;
+      }
       showMsg('Skor & status laga diperbarui secara real-time.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui skor laga.');
     }
   };
 
   const handleDeleteMatch = async (matchId: string) => {
     if (!token) return;
-    const res = await fetch(`/api/admin/matches/${matchId}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/admin/matches/${matchId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal menghapus jadwal pertandingan.');
+        return;
+      }
       showMsg('Jadwal pertandingan dihapus.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus jadwal pertandingan.');
     }
   };
 
@@ -832,62 +907,82 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       accRole === 'team'
         ? `Akun Tim ${teamMap.get(accTeamId)?.name ?? ''}`
         : accLabel.trim() || (accRole === 'ticketing' ? 'Petugas Tiketing' : 'Tim Statistik');
-    const res = await fetch('/api/admin/accounts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        role: accRole,
-        teamId: accRole === 'team' ? accTeamId : undefined,
-        label,
-        accessCode: accCode,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error);
-      return;
-    }
-    setAccCode('');
-    setAccLabel('');
-    showMsg(`Kode akses ${data.account.displayCode} berhasil disimpan untuk ${data.account.label}.`);
-    const nextList = await loadAccounts();
-    if (onSyncAccessAccounts) {
-      void onSyncAccessAccounts(nextList);
+    try {
+      const res = await fetch('/api/admin/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          role: accRole,
+          teamId: accRole === 'team' ? accTeamId : undefined,
+          label,
+          accessCode: accCode,
+        }),
+      });
+      const data = await safeReadJson<{
+        error?: string;
+        account?: { displayCode: string; label: string };
+      }>(res);
+      if (!res.ok || !data.account) {
+        setErrorMsg(data.error || 'Gagal membuat kode akses akun.');
+        return;
+      }
+      setAccCode('');
+      setAccLabel('');
+      showMsg(`Kode akses ${data.account.displayCode} berhasil disimpan untuk ${data.account.label}.`);
+      const nextList = await loadAccounts();
+      if (onSyncAccessAccounts) {
+        void onSyncAccessAccounts(nextList);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat kode akses akun.');
     }
   };
 
   const handleAutoGenerateAccounts = async () => {
     if (!token) return;
-    const res = await fetch('/api/admin/accounts/auto-generate', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    if (res.ok) {
-      const nextList = (data.accounts || []) as AdminAccountView[];
+    try {
+      const res = await fetch('/api/admin/accounts/auto-generate', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await safeReadJson<{ error?: string; accounts?: AdminAccountView[] }>(res);
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal membuat kode akses otomatis.');
+        return;
+      }
+      const nextList = data.accounts || [];
       setAccounts(nextList);
       showMsg('Kode akses otomatis untuk semua tim, petugas tiketing, dan tim statistik telah dibuat.');
       if (onSyncAccessAccounts) {
         void onSyncAccessAccounts(nextList);
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat kode akses otomatis.');
     }
   };
 
   const handleDeleteAccount = async (id: string) => {
     if (!token) return;
-    const res = await fetch(`/api/admin/accounts/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      const nextList = Array.isArray(data.accounts)
-        ? (data.accounts as AdminAccountView[])
-        : await loadAccounts();
+    try {
+      const res = await fetch(`/api/admin/accounts/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const errData = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(errData.error || 'Gagal menghapus akun akses.');
+        return;
+      }
+      const data = await safeReadJson<{ accounts?: AdminAccountView[] }>(res).catch(() => ({
+        accounts: undefined,
+      }));
+      const nextList = Array.isArray(data.accounts) ? data.accounts : await loadAccounts();
       setAccounts(nextList);
       if (onSyncAccessAccounts) {
         void onSyncAccessAccounts(nextList);
       }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus akun akses.');
     }
   };
 
@@ -905,8 +1000,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           customNotes: flyerNotes,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal membuat desain AI.');
+      const data = await safeReadJson<{ error?: string; flyerSpec?: FlyerSpec }>(res);
+      if (!res.ok || !data.flyerSpec) throw new Error(data.error || 'Gagal membuat desain AI.');
       setFlyerSpec(data.flyerSpec);
       showMsg('Konsep, palet warna & copywriting flyer AI berhasil dibuat!');
     } catch (err) {
@@ -929,33 +1024,47 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleAddGallery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !galImage) return;
-    const res = await fetch('/api/admin/gallery', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ title: galTitle, dayLabel: galDay, imageUrl: galImage, caption: galCaption }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/gallery', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ title: galTitle, dayLabel: galDay, imageUrl: galImage, caption: galCaption }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal menambahkan foto dokumentasi.');
+        return;
+      }
       setGalTitle('');
       setGalCaption('');
       setGalImage('');
       showMsg('Foto dokumentasi ditambahkan ke galeri publik.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan foto dokumentasi.');
     }
   };
 
   const handleSendNotif = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    const res = await fetch('/api/admin/notifications', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ teamId: notifTeam, title: notifTitle, message: notifMsg, type: 'admin' }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/admin/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ teamId: notifTeam, title: notifTitle, message: notifMsg, type: 'admin' }),
+      });
+      if (!res.ok) {
+        const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        setErrorMsg(data.error || 'Gagal mengirim notifikasi.');
+        return;
+      }
       setNotifTitle('');
       setNotifMsg('');
       showMsg('Notifikasi resmi dikirim ke portal tim.');
       onRefreshState();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim notifikasi.');
     }
   };
 

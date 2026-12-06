@@ -29,6 +29,7 @@ import { TeamPortalView } from './components/TeamPortalView';
 import { TicketingView } from './components/TicketingView';
 import { AdminPortalView } from './components/AdminPortalView';
 import { AuthModal } from './components/AuthModal';
+import { safeReadJson } from './utils/api';
 
 type NavTab = 'home' | 'schedule' | 'gallery' | 'analytics' | 'tickets' | 'portal';
 
@@ -83,7 +84,7 @@ export default function App() {
           body: JSON.stringify({ idToken }),
         });
         if (!res.ok || cancelled) return;
-        const data = await res.json();
+        const data = await safeReadJson<{ token?: string; session?: AuthSession }>(res);
         if (!cancelled && data.token && data.session) {
           setToken(data.token);
           setSession(data.session);
@@ -114,7 +115,7 @@ export default function App() {
           body: JSON.stringify({ cloudState, accessAccounts }),
         });
         if (res.ok) {
-          const data = (await res.json()) as { state?: PublicTournamentState };
+          const data = await safeReadJson<{ state?: PublicTournamentState }>(res);
           if (data.state) {
             seedFingerprintCache(data.state);
             setState(data.state);
@@ -137,7 +138,7 @@ export default function App() {
         headers,
       });
       if (res.ok) {
-        const data = (await res.json()) as { updated?: boolean; state?: PublicTournamentState };
+        const data = await safeReadJson<{ updated?: boolean; state?: PublicTournamentState }>(res);
         if (data.updated && data.state) {
           setState(data.state);
         }
@@ -152,8 +153,11 @@ export default function App() {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/state', { headers });
-      if (!res.ok) throw new Error('Gagal memuat data turnamen.');
-      const data = (await res.json()) as PublicTournamentState;
+      if (!res.ok) {
+        const errData = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
+        throw new Error(errData.error || 'Gagal memuat data turnamen.');
+      }
+      const data = await safeReadJson<PublicTournamentState>(res);
       currentStateUpdatedAtRef.current = data.updatedAt;
       setState(data);
       setLoadError(null);
@@ -195,7 +199,11 @@ export default function App() {
       try {
         const [syncInfoRes, cloudState, cloudAccounts] = await Promise.all([
           fetch('/api/state/sync-info')
-            .then((r) => (r.ok ? r.json() : { updatedAt: '', hasLocalMutations: false }))
+            .then((r) =>
+              r.ok
+                ? safeReadJson<{ updatedAt?: string; hasLocalMutations?: boolean }>(r)
+                : { updatedAt: '', hasLocalMutations: false }
+            )
             .catch(() => ({ updatedAt: '', hasLocalMutations: false })),
           loadTournamentStateFromFirestore(isAdminSession),
           isAdminSession ? loadAdminAccessAccountsFromFirestore() : Promise.resolve([]),
@@ -223,7 +231,9 @@ export default function App() {
                 headers: { Authorization: `Bearer ${token}` },
               }).catch(() => null);
               if (accRes?.ok) {
-                const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+                const accJson = await safeReadJson<{ accounts?: AdminAccountView[] }>(accRes).catch(
+                  () => ({ accounts: undefined })
+                );
                 if (accJson.accounts && accJson.accounts.length > 0) {
                   accountsToSync = accJson.accounts;
                   await syncAccessAccountsToFirestore(accountsToSync);
@@ -249,13 +259,15 @@ export default function App() {
               fetch('/api/admin/accounts', { headers: { Authorization: `Bearer ${token}` } }),
             ]);
             if (stateRes.ok && active) {
-              const freshData = (await stateRes.json()) as PublicTournamentState;
+              const freshData = await safeReadJson<PublicTournamentState>(stateRes);
               lastCloudUpdatedAtRef.current = freshData.updatedAt;
               currentStateUpdatedAtRef.current = freshData.updatedAt;
               await syncStateToFirestore(freshData, { forceAll: !cloudState });
             }
             if (accRes.ok && active) {
-              const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+              const accJson = await safeReadJson<{ accounts?: AdminAccountView[] }>(accRes).catch(
+                () => ({ accounts: undefined })
+              );
               const localAccounts = accJson.accounts || [];
               if (localAccounts.length > 0) {
                 await syncAccessAccountsToFirestore(localAccounts);
@@ -337,13 +349,18 @@ export default function App() {
         fetch('/api/state', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/accounts', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
-      if (!stateRes.ok) throw new Error('Gagal mengambil data terbaru dari server.');
-      const freshData = (await stateRes.json()) as PublicTournamentState;
+      if (!stateRes.ok) {
+        const errData = await safeReadJson<{ error?: string }>(stateRes).catch(() => ({ error: undefined }));
+        throw new Error(errData.error || 'Gagal mengambil data terbaru dari server.');
+      }
+      const freshData = await safeReadJson<PublicTournamentState>(stateRes);
       lastCloudUpdatedAtRef.current = freshData.updatedAt;
       await syncStateToFirestore(freshData, { forceAll: true });
 
       if (accRes.ok) {
-        const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+        const accJson = await safeReadJson<{ accounts?: AdminAccountView[] }>(accRes).catch(
+          () => ({ accounts: undefined })
+        );
         await syncAccessAccountsToFirestore(accJson.accounts || []);
       }
     } finally {
@@ -369,8 +386,8 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+      if (!res.ok || !data.token || !data.session) {
         await signOutFirebase().catch(() => {});
         throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
       }

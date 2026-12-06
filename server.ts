@@ -407,29 +407,33 @@ async function startServer(): Promise<void> {
 
   let lastCloudPullAt = 0;
   app.post('/api/state/pull-cloud', async (req, res) => {
-    const session = extractBearerSession(req);
-    const privileged = session?.role === 'admin' || session?.role === 'ticketing';
-    const now = Date.now();
-    if (now - lastCloudPullAt < 1500) {
-      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
-      return;
-    }
-    lastCloudPullAt = now;
+    try {
+      const session = extractBearerSession(req);
+      const privileged = session?.role === 'admin' || session?.role === 'ticketing';
+      const now = Date.now();
+      if (now - lastCloudPullAt < 1500) {
+        res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+        return;
+      }
+      lastCloudPullAt = now;
 
-    const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
-    if (!cloudState) {
-      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
-      return;
-    }
+      const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
+      if (!cloudState) {
+        res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+        return;
+      }
 
-    const cloudMs = Date.parse(cloudState.updatedAt) || 0;
-    const localMs = Date.parse(db.state.updatedAt) || 0;
-    if (!db.hasLocalMutations || cloudMs > localMs) {
-      applyCloudPublicState(cloudState);
-      res.json({ updated: true, state: sanitizePublicState(Boolean(privileged)) });
-      return;
+      const cloudMs = Date.parse(cloudState.updatedAt) || 0;
+      const localMs = Date.parse(db.state.updatedAt) || 0;
+      if (!db.hasLocalMutations || cloudMs > localMs) {
+        applyCloudPublicState(cloudState);
+        res.json({ updated: true, state: sanitizePublicState(Boolean(privileged)) });
+        return;
+      }
+      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyinkronkan data dari cloud.' });
     }
-    res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
   });
 
   // Auth status & claim / login
@@ -471,87 +475,91 @@ async function startServer(): Promise<void> {
   const loginRateMap = new Map<string, { count: number; resetAt: number }>();
 
   app.post('/api/auth/login', async (req, res) => {
-    const ipKey = req.ip || 'unknown';
-    const now = Date.now();
-    const bucket = loginRateMap.get(ipKey);
-    if (bucket && now < bucket.resetAt) {
-      if (bucket.count >= 15) {
-        res.status(429).json({ error: 'Terlalu banyak percobaan login. Tunggu 1 menit lalu coba lagi.' });
-        return;
-      }
-      bucket.count += 1;
-    } else {
-      loginRateMap.set(ipKey, { count: 1, resetAt: now + 60_000 });
-    }
-
-    const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-    if (!rawCode) {
-      res.status(400).json({ error: 'Masukkan kode akses.' });
-      return;
-    }
-
-    // 1. Check Admin code (env overrides DB hash)
-    const envAdmin = process.env.ADMIN_ACCESS_CODE?.trim();
-    if (envAdmin && verifyPlainCodeConstantTime(rawCode, envAdmin)) {
-      const session: AuthSession = { role: 'admin', label: 'Admin Turnamen CFL' };
-      res.json({ token: signSessionToken(session), session });
-      return;
-    }
-    if (!envAdmin && db.adminAuth && verifyHashedCode(rawCode, db.adminAuth.codeHash, db.adminAuth.codeSalt)) {
-      const session: AuthSession = { role: 'admin', label: 'Admin Turnamen CFL' };
-      res.json({ token: signSessionToken(session), session });
-      return;
-    }
-
-    // 2. Check Cloud Firestore access_code_index (works across all devices/browsers without Google login)
-    const cloudLookup = await lookupAccessCodeInFirestoreRest(rawCode);
-    if (cloudLookup.found && cloudLookup.record) {
-      if (!cloudLookup.record.active) {
-        res.status(401).json({ error: 'Kode akses ini sudah dinonaktifkan oleh admin.' });
-        return;
-      }
-      const { hash, salt } = hashCode(rawCode);
-      const existingIdx = db.accessAccounts.findIndex((a) => a.id === cloudLookup.record!.id);
-      const cachedRecord: StoredAccessAccount = {
-        id: cloudLookup.record.id || `acc-${Date.now()}`,
-        role: cloudLookup.record.role,
-        label: cloudLookup.record.label,
-        teamId: cloudLookup.record.teamId,
-        codeHash: hash,
-        codeSalt: salt,
-        displayCode: rawCode,
-        updatedAt: cloudLookup.record.updatedAt || new Date().toISOString(),
-      };
-      if (existingIdx >= 0) {
-        db.accessAccounts[existingIdx] = cachedRecord;
+    try {
+      const ipKey = req.ip || 'unknown';
+      const now = Date.now();
+      const bucket = loginRateMap.get(ipKey);
+      if (bucket && now < bucket.resetAt) {
+        if (bucket.count >= 15) {
+          res.status(429).json({ error: 'Terlalu banyak percobaan login. Tunggu 1 menit lalu coba lagi.' });
+          return;
+        }
+        bucket.count += 1;
       } else {
-        db.accessAccounts.push(cachedRecord);
+        loginRateMap.set(ipKey, { count: 1, resetAt: now + 60_000 });
       }
-      saveDatabase(db);
 
-      const session: AuthSession = {
-        role: cloudLookup.record.role,
-        label: cloudLookup.record.label,
-        teamId: cloudLookup.record.teamId,
-      };
-      res.json({ token: signSessionToken(session), session });
-      return;
-    }
+      const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+      if (!rawCode) {
+        res.status(400).json({ error: 'Masukkan kode akses.' });
+        return;
+      }
 
-    // 3. Fallback to local accessAccounts (for codes created offline/local without cloud sync)
-    for (const acc of db.accessAccounts) {
-      if (verifyHashedCode(rawCode, acc.codeHash, acc.codeSalt)) {
+      // 1. Check Admin code (env overrides DB hash)
+      const envAdmin = process.env.ADMIN_ACCESS_CODE?.trim();
+      if (envAdmin && verifyPlainCodeConstantTime(rawCode, envAdmin)) {
+        const session: AuthSession = { role: 'admin', label: 'Admin Turnamen CFL' };
+        res.json({ token: signSessionToken(session), session });
+        return;
+      }
+      if (!envAdmin && db.adminAuth && verifyHashedCode(rawCode, db.adminAuth.codeHash, db.adminAuth.codeSalt)) {
+        const session: AuthSession = { role: 'admin', label: 'Admin Turnamen CFL' };
+        res.json({ token: signSessionToken(session), session });
+        return;
+      }
+
+      // 2. Check Cloud Firestore access_code_index (works across all devices/browsers without Google login)
+      const cloudLookup = await lookupAccessCodeInFirestoreRest(rawCode);
+      if (cloudLookup.found && cloudLookup.record) {
+        if (!cloudLookup.record.active) {
+          res.status(401).json({ error: 'Kode akses ini sudah dinonaktifkan oleh admin.' });
+          return;
+        }
+        const { hash, salt } = hashCode(rawCode);
+        const existingIdx = db.accessAccounts.findIndex((a) => a.id === cloudLookup.record!.id);
+        const cachedRecord: StoredAccessAccount = {
+          id: cloudLookup.record.id || `acc-${Date.now()}`,
+          role: cloudLookup.record.role,
+          label: cloudLookup.record.label,
+          teamId: cloudLookup.record.teamId,
+          codeHash: hash,
+          codeSalt: salt,
+          displayCode: rawCode,
+          updatedAt: cloudLookup.record.updatedAt || new Date().toISOString(),
+        };
+        if (existingIdx >= 0) {
+          db.accessAccounts[existingIdx] = cachedRecord;
+        } else {
+          db.accessAccounts.push(cachedRecord);
+        }
+        saveDatabase(db);
+
         const session: AuthSession = {
-          role: acc.role,
-          label: acc.label,
-          teamId: acc.teamId,
+          role: cloudLookup.record.role,
+          label: cloudLookup.record.label,
+          teamId: cloudLookup.record.teamId,
         };
         res.json({ token: signSessionToken(session), session });
         return;
       }
-    }
 
-    res.status(401).json({ error: 'Kode akses tidak valid. Periksa kembali kode dari panitia/admin.' });
+      // 3. Fallback to local accessAccounts (for codes created offline/local without cloud sync)
+      for (const acc of db.accessAccounts) {
+        if (verifyHashedCode(rawCode, acc.codeHash, acc.codeSalt)) {
+          const session: AuthSession = {
+            role: acc.role,
+            label: acc.label,
+            teamId: acc.teamId,
+          };
+          res.json({ token: signSessionToken(session), session });
+          return;
+        }
+      }
+
+      res.status(401).json({ error: 'Kode akses tidak valid. Periksa kembali kode dari panitia/admin.' });
+    } catch {
+      res.status(500).json({ error: 'Gagal memverifikasi kode akses. Silakan coba lagi.' });
+    }
   });
 
   app.get('/api/auth/me', (req, res) => {
@@ -2459,6 +2467,20 @@ Kembalikan JSON dengan headline singkat yang kuat (maks 6 kata), subheadline, ki
     }
   });
 
+  // Guarantee JSON responses for unmatched /api routes and Express middleware errors
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan pada server.';
+      res.status(400).json({ error: msg });
+      return;
+    }
+    next(err);
+  });
+
   // Vite dev middleware or static dist serving
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -2470,7 +2492,7 @@ Kembalikan JSON dengan headline singkat yang kuat (maks 6 kata), subheadline, ki
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
