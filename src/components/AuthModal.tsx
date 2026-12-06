@@ -109,8 +109,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
               </h2>
               <p className="text-xs text-slate-500">
                 {mode === 'claim_admin'
-                  ? 'Tetapkan kode admin turnamen Anda atau masuk dengan akun Google Admin.'
-                  : 'Masuk sebagai Admin Cloud DB atau gunakan kode akses Tim / Petugas'}
+                  ? 'Tetapkan kode admin turnamen atau masuk dengan akun Google Admin.'
+                  : 'Tim & petugas cukup masuk dengan kode akses aktif tanpa login Google'}
               </p>
             </div>
           </div>
@@ -124,7 +124,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
         </div>
 
         {/* Google Admin Sign-In for Cross-Device Cloud Database Sync */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <button
             type="button"
             onClick={handleGoogleAdminLogin}
@@ -135,18 +135,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
             <span>
               {googleLoading
                 ? 'Menghubungkan Akun Google...'
-                : 'Masuk dengan Google (Admin & Cloud DB)'}
+                : 'Masuk Admin dengan Google (Cloud DB)'}
             </span>
           </button>
           <p className="text-[11px] text-slate-500 text-center">
-            Gunakan akun Google Admin untuk menyimpan & menyinkronkan database di semua perangkat.
+            Khusus Admin turnamen untuk sinkronisasi penuh Cloud DB lintas perangkat.
           </p>
         </div>
 
         <div className="relative flex items-center py-0.5">
           <div className="flex-grow border-t border-slate-200" />
           <span className="shrink mx-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-            atau kode akses
+            atau masuk kode akses (tanpa Google)
           </span>
           <div className="flex-grow border-t border-slate-200" />
         </div>
@@ -177,14 +177,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              {mode === 'claim_admin' ? 'Kode Akses Admin Baru' : 'Kode Akses'}
+              {mode === 'claim_admin' ? 'Kode Akses Admin Baru' : 'Kode Akses Tim / Petugas / Admin'}
             </label>
             <input
               type="password"
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder={mode === 'claim_admin' ? 'Masukkan kode admin (min. 4 karakter)' : 'Masukkan kode akses Anda'}
+              placeholder={
+                mode === 'claim_admin'
+                  ? 'Masukkan kode admin (min. 4 karakter)'
+                  : 'Contoh: SMAN1-A4F2 (tanpa perlu akun Google)'
+              }
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600"
             />
           </div>

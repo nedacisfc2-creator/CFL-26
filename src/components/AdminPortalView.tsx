@@ -57,6 +57,7 @@ interface AdminPortalViewProps {
   cloudSyncing?: boolean;
   onSyncToCloud?: () => Promise<void>;
   onConnectGoogleCloud?: () => Promise<void>;
+  onSyncAccessAccounts?: (accounts: AdminAccountView[]) => Promise<void>;
 }
 
 interface FlyerSpec {
@@ -83,6 +84,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   cloudSyncing = false,
   onSyncToCloud,
   onConnectGoogleCloud,
+  onSyncAccessAccounts,
 }) => {
   const isAdmin = session?.role === 'admin';
   const [tab, setTab] = useState<'settings' | 'branding' | 'matches' | 'accounts' | 'flyer' | 'media'>('settings');
@@ -196,15 +198,18 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const teamMap = useMemo(() => new Map(state.teams.map((t) => [t.id, t])), [state.teams]);
   const standings = useMemo(() => computeStandings(state.teams, state.matches, state.settings), [state]);
 
-  const loadAccounts = async () => {
-    if (!token || !isAdmin) return;
+  const loadAccounts = async (): Promise<AdminAccountView[]> => {
+    if (!token || !isAdmin) return [];
     const res = await fetch('/api/admin/accounts', {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.ok) {
       const data = await res.json();
-      setAccounts(data.accounts || []);
+      const list = (data.accounts || []) as AdminAccountView[];
+      setAccounts(list);
+      return list;
     }
+    return [];
   };
 
   useEffect(() => {
@@ -845,7 +850,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     setAccCode('');
     setAccLabel('');
     showMsg(`Kode akses ${data.account.displayCode} berhasil disimpan untuk ${data.account.label}.`);
-    loadAccounts();
+    const nextList = await loadAccounts();
+    if (onSyncAccessAccounts) {
+      void onSyncAccessAccounts(nextList);
+    }
   };
 
   const handleAutoGenerateAccounts = async () => {
@@ -856,8 +864,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     });
     const data = await res.json();
     if (res.ok) {
-      setAccounts(data.accounts);
+      const nextList = (data.accounts || []) as AdminAccountView[];
+      setAccounts(nextList);
       showMsg('Kode akses otomatis untuk semua tim, petugas tiketing, dan tim statistik telah dibuat.');
+      if (onSyncAccessAccounts) {
+        void onSyncAccessAccounts(nextList);
+      }
     }
   };
 
@@ -867,7 +879,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (res.ok) loadAccounts();
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const nextList = Array.isArray(data.accounts)
+        ? (data.accounts as AdminAccountView[])
+        : await loadAccounts();
+      setAccounts(nextList);
+      if (onSyncAccessAccounts) {
+        void onSyncAccessAccounts(nextList);
+      }
+    }
   };
 
   const handleGenerateAiFlyer = async () => {
@@ -2548,9 +2569,14 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           </div>
 
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5">
-            <h3 className="font-display text-lg font-bold text-slate-900 mb-3">
-              Daftar Kode Akses Aktif ({accounts.length})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                Daftar Kode Akses Aktif ({accounts.length})
+              </h3>
+              <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+                Berlaku di semua perangkat & browser tanpa login Google
+              </span>
+            </div>
             <div className="divide-y divide-slate-100 text-xs">
               {accounts.map((acc) => (
                 <div key={acc.id} className="py-3 flex items-center justify-between gap-3">

@@ -265,6 +265,30 @@ service cloud.firestore {
         (!('soldBy' in data) || (data.soldBy is string && data.soldBy.size() <= 64));
     }
 
+    function isValidAdminAccessAccount(data) {
+      return data.keys().hasAll(['id', 'role', 'label', 'displayCode', 'codeLookupId', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'role', 'teamId', 'label', 'displayCode', 'codeLookupId', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.role in ['team', 'ticketing', 'stats'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.displayCode is string && data.displayCode.size() >= 4 && data.displayCode.size() <= 40 &&
+        data.codeLookupId is string && data.codeLookupId.size() == 64 && data.codeLookupId.matches('^[a-f0-9]+$') &&
+        data.updatedAt is string && data.updatedAt.size() >= 4 && data.updatedAt.size() <= 64 &&
+        (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128));
+    }
+
+    function isValidAccessCodeIndex(data, codeHash) {
+      return codeHash is string && codeHash.size() == 64 && codeHash.matches('^[a-f0-9]+$') &&
+        data.keys().hasAll(['id', 'role', 'label', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'role', 'teamId', 'label', 'active', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.role in ['team', 'ticketing', 'stats'] &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        data.active is bool &&
+        data.updatedAt is string && data.updatedAt.size() >= 4 && data.updatedAt.size() <= 64 &&
+        (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128));
+    }
+
     // ==================== COLLECTION RULES ====================
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
@@ -389,6 +413,22 @@ service cloud.firestore {
         isAdmin() || hasStaffRole('ticketing')
       );
       allow delete: if isValidId(ticketId) && isVerifiedUser() && (isAdmin() || hasStaffRole('ticketing'));
+    }
+
+    match /admin_access_accounts/{accountId} {
+      allow get: if isValidId(accountId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(accountId) && isAdmin() && isValidAdminAccessAccount(incoming());
+      allow update: if isValidId(accountId) && isAdmin() && isValidAdminAccessAccount(incoming()) && incoming().id == existing().id;
+      allow delete: if isValidId(accountId) && isAdmin();
+    }
+
+    match /access_code_index/{codeHash} {
+      allow get: if isValidId(codeHash) && codeHash.size() == 64 && codeHash.matches('^[a-f0-9]+$');
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidAccessCodeIndex(incoming(), codeHash);
+      allow update: if isAdmin() && isValidAccessCodeIndex(incoming(), codeHash) && incoming().id == existing().id;
+      allow delete: if isAdmin() && codeHash.size() == 64 && codeHash.matches('^[a-f0-9]+$');
     }
   }
 }

@@ -4,8 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  fetchPublicTournamentStateFromFirestoreRest,
+  lookupAccessCodeInFirestoreRest,
+} from './server/firestoreRest.ts';
 import { createInitialTournamentState } from './server/seed.ts';
 import type {
+  AdminAccountView,
   AppBrandingSettings,
   AuthSession,
   GroupLegMode,
@@ -50,6 +55,8 @@ interface FullDatabase {
   state: PublicTournamentState;
   adminAuth: StoredCredential | null;
   accessAccounts: StoredAccessAccount[];
+  hasLocalMutations?: boolean;
+  hasCloudPrivateTickets?: boolean;
 }
 
 function hashCode(code: string, existingSalt?: string): { hash: string; salt: string } {
@@ -218,8 +225,14 @@ function sanitizePublicState(includeSensitiveTickets: boolean): PublicTournament
   };
 }
 
-function broadcastState(): void {
-  db.state.updatedAt = new Date().toISOString();
+function broadcastState(opts?: {
+  markLocalMutation?: boolean;
+  preserveUpdatedAt?: string;
+}): void {
+  if (opts?.markLocalMutation !== false) {
+    db.hasLocalMutations = true;
+  }
+  db.state.updatedAt = opts?.preserveUpdatedAt || new Date().toISOString();
   saveDatabase(db);
   const payload = JSON.stringify(sanitizePublicState(false));
   for (const res of sseClients) {
@@ -228,6 +241,53 @@ function broadcastState(): void {
     } catch {
       sseClients.delete(res);
     }
+  }
+}
+
+function applyCloudPublicState(cloudState: PublicTournamentState): void {
+  const incomingTickets = Array.isArray(cloudState.tickets) ? cloudState.tickets : [];
+  const hasUnmaskedIncoming = incomingTickets.some((t) => t.code && !t.code.includes('•'));
+  const keepLocalPrivateTickets =
+    Boolean(db.hasCloudPrivateTickets) &&
+    !hasUnmaskedIncoming &&
+    db.state.tickets.some((t) => t.code && !t.code.includes('•'));
+
+  db.state = {
+    settings: {
+      ...db.state.settings,
+      ...cloudState.settings,
+      branding: {
+        ...DEFAULT_APP_BRANDING,
+        ...(cloudState.settings.branding ?? {}),
+      },
+    },
+    teams: Array.isArray(cloudState.teams) ? cloudState.teams : db.state.teams,
+    players: Array.isArray(cloudState.players) ? cloudState.players : db.state.players,
+    matches: Array.isArray(cloudState.matches) ? cloudState.matches : db.state.matches,
+    gallery: Array.isArray(cloudState.gallery) ? cloudState.gallery : db.state.gallery,
+    notifications: Array.isArray(cloudState.notifications)
+      ? cloudState.notifications
+      : db.state.notifications,
+    tickets: keepLocalPrivateTickets ? db.state.tickets : incomingTickets,
+    updatedAt: cloudState.updatedAt || new Date().toISOString(),
+  };
+  db.hasLocalMutations = false;
+  if (hasUnmaskedIncoming) {
+    db.hasCloudPrivateTickets = true;
+  }
+  broadcastState({
+    markLocalMutation: false,
+    preserveUpdatedAt: db.state.updatedAt,
+  });
+}
+
+async function hydrateFromPublicFirestoreOnBoot(): Promise<void> {
+  const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
+  if (!cloudState) return;
+  const cloudMs = Date.parse(cloudState.updatedAt) || 0;
+  const localMs = Date.parse(db.state.updatedAt) || 0;
+  if (!db.hasLocalMutations || cloudMs > localMs) {
+    applyCloudPublicState(cloudState);
   }
 }
 
@@ -331,11 +391,45 @@ async function startServer(): Promise<void> {
     });
   });
 
-  // Public state fetch
+  // Public state fetch & sync metadata
   app.get('/api/state', (req, res) => {
     const session = extractBearerSession(req);
     const privileged = session?.role === 'admin' || session?.role === 'ticketing';
     res.json(sanitizePublicState(Boolean(privileged)));
+  });
+
+  app.get('/api/state/sync-info', (_req, res) => {
+    res.json({
+      updatedAt: db.state.updatedAt,
+      hasLocalMutations: Boolean(db.hasLocalMutations),
+    });
+  });
+
+  let lastCloudPullAt = 0;
+  app.post('/api/state/pull-cloud', async (req, res) => {
+    const session = extractBearerSession(req);
+    const privileged = session?.role === 'admin' || session?.role === 'ticketing';
+    const now = Date.now();
+    if (now - lastCloudPullAt < 1500) {
+      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+      return;
+    }
+    lastCloudPullAt = now;
+
+    const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
+    if (!cloudState) {
+      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+      return;
+    }
+
+    const cloudMs = Date.parse(cloudState.updatedAt) || 0;
+    const localMs = Date.parse(db.state.updatedAt) || 0;
+    if (!db.hasLocalMutations || cloudMs > localMs) {
+      applyCloudPublicState(cloudState);
+      res.json({ updated: true, state: sanitizePublicState(Boolean(privileged)) });
+      return;
+    }
+    res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
   });
 
   // Auth status & claim / login
@@ -374,7 +468,22 @@ async function startServer(): Promise<void> {
     res.json({ token, session });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  const loginRateMap = new Map<string, { count: number; resetAt: number }>();
+
+  app.post('/api/auth/login', async (req, res) => {
+    const ipKey = req.ip || 'unknown';
+    const now = Date.now();
+    const bucket = loginRateMap.get(ipKey);
+    if (bucket && now < bucket.resetAt) {
+      if (bucket.count >= 15) {
+        res.status(429).json({ error: 'Terlalu banyak percobaan login. Tunggu 1 menit lalu coba lagi.' });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      loginRateMap.set(ipKey, { count: 1, resetAt: now + 60_000 });
+    }
+
     const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
     if (!rawCode) {
       res.status(400).json({ error: 'Masukkan kode akses.' });
@@ -394,7 +503,42 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    // 2. Check Team / Ticketing / Stats accounts
+    // 2. Check Cloud Firestore access_code_index (works across all devices/browsers without Google login)
+    const cloudLookup = await lookupAccessCodeInFirestoreRest(rawCode);
+    if (cloudLookup.found && cloudLookup.record) {
+      if (!cloudLookup.record.active) {
+        res.status(401).json({ error: 'Kode akses ini sudah dinonaktifkan oleh admin.' });
+        return;
+      }
+      const { hash, salt } = hashCode(rawCode);
+      const existingIdx = db.accessAccounts.findIndex((a) => a.id === cloudLookup.record!.id);
+      const cachedRecord: StoredAccessAccount = {
+        id: cloudLookup.record.id || `acc-${Date.now()}`,
+        role: cloudLookup.record.role,
+        label: cloudLookup.record.label,
+        teamId: cloudLookup.record.teamId,
+        codeHash: hash,
+        codeSalt: salt,
+        displayCode: rawCode,
+        updatedAt: cloudLookup.record.updatedAt || new Date().toISOString(),
+      };
+      if (existingIdx >= 0) {
+        db.accessAccounts[existingIdx] = cachedRecord;
+      } else {
+        db.accessAccounts.push(cachedRecord);
+      }
+      saveDatabase(db);
+
+      const session: AuthSession = {
+        role: cloudLookup.record.role,
+        label: cloudLookup.record.label,
+        teamId: cloudLookup.record.teamId,
+      };
+      res.json({ token: signSessionToken(session), session });
+      return;
+    }
+
+    // 3. Fallback to local accessAccounts (for codes created offline/local without cloud sync)
     for (const acc of db.accessAccounts) {
       if (verifyHashedCode(rawCode, acc.codeHash, acc.codeSalt)) {
         const session: AuthSession = {
@@ -485,6 +629,8 @@ async function startServer(): Promise<void> {
 
   app.post('/api/state/sync-from-cloud', requireRole(['admin']), (req, res) => {
     const cloudState = req.body?.cloudState as PublicTournamentState | undefined;
+    const cloudAccounts = req.body?.accessAccounts as AdminAccountView[] | undefined;
+
     if (
       !cloudState ||
       !cloudState.settings ||
@@ -519,7 +665,37 @@ async function startServer(): Promise<void> {
       updatedAt: cloudState.updatedAt || new Date().toISOString(),
     };
 
-    broadcastState();
+    if (Array.isArray(cloudAccounts)) {
+      db.accessAccounts = cloudAccounts
+        .filter(
+          (a) =>
+            a &&
+            ['team', 'ticketing', 'stats'].includes(a.role) &&
+            typeof a.displayCode === 'string' &&
+            a.displayCode.trim().length >= 4
+        )
+        .map((a) => {
+          const cleanCode = a.displayCode.trim();
+          const { hash, salt } = hashCode(cleanCode);
+          return {
+            id: a.id,
+            role: a.role,
+            label: a.label,
+            teamId: a.teamId,
+            codeHash: hash,
+            codeSalt: salt,
+            displayCode: cleanCode,
+            updatedAt: a.updatedAt || new Date().toISOString(),
+          };
+        });
+    }
+
+    db.hasLocalMutations = false;
+    db.hasCloudPrivateTickets = hasUnmaskedTickets;
+    broadcastState({
+      markLocalMutation: false,
+      preserveUpdatedAt: db.state.updatedAt,
+    });
     res.json({ ok: true, state: db.state });
   });
 
@@ -2212,7 +2388,17 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
   app.delete('/api/admin/accounts/:id', requireRole(['admin']), (req, res) => {
     db.accessAccounts = db.accessAccounts.filter((a) => a.id !== req.params.id);
     saveDatabase(db);
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      accounts: db.accessAccounts.map((a) => ({
+        id: a.id,
+        role: a.role,
+        label: a.label,
+        teamId: a.teamId,
+        displayCode: a.displayCode,
+        updatedAt: a.updatedAt,
+      })),
+    });
   });
 
   // AI Promotional Social Media Banner & Flyer Generator
@@ -2291,6 +2477,7 @@ Kembalikan JSON dengan headline singkat yang kuat (maks 6 kata), subheadline, ki
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FutsalPro CFL server listening on http://0.0.0.0:${PORT}`);
+    void hydrateFromPublicFirestoreOnBoot();
   });
 }
 

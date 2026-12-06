@@ -13,12 +13,14 @@ import {
   signOutFirebase,
 } from './firebase';
 import {
+  loadAdminAccessAccountsFromFirestore,
   loadTournamentStateFromFirestore,
   seedFingerprintCache,
   subscribeTournamentFirestore,
+  syncAccessAccountsToFirestore,
   syncStateToFirestore,
 } from './services/firestoreSync';
-import type { AuthSession, PublicTournamentState } from './types';
+import type { AdminAccountView, AuthSession, PublicTournamentState } from './types';
 import { PublicHub } from './components/PublicHub';
 import { ScheduleAndLineupView } from './components/ScheduleAndLineupView';
 import { GalleryView } from './components/GalleryView';
@@ -47,6 +49,9 @@ export default function App() {
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const skipNextExpressUploadRef = useRef(false);
   const lastCloudUpdatedAtRef = useRef<string>('');
+  const currentStateUpdatedAtRef = useRef<string>('');
+  const hasLocalMutationsRef = useRef(false);
+  const didInitialFetchRef = useRef(false);
 
   const isVerifiedAdmin = Boolean(
     authReady &&
@@ -93,7 +98,11 @@ export default function App() {
   }, [authReady, firebaseUser, token, session?.role]);
 
   const syncExpressFromCloud = useCallback(
-    async (cloudState: PublicTournamentState, authToken: string) => {
+    async (
+      cloudState: PublicTournamentState,
+      authToken: string,
+      accessAccounts?: AdminAccountView[]
+    ) => {
       try {
         skipNextExpressUploadRef.current = true;
         const res = await fetch('/api/state/sync-from-cloud', {
@@ -102,7 +111,7 @@ export default function App() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${authToken}`,
           },
-          body: JSON.stringify({ cloudState }),
+          body: JSON.stringify({ cloudState, accessAccounts }),
         });
         if (res.ok) {
           const data = (await res.json()) as { state?: PublicTournamentState };
@@ -119,6 +128,25 @@ export default function App() {
     []
   );
 
+  const pullCloudToExpress = useCallback(async (authToken?: string) => {
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      const res = await fetch('/api/state/pull-cloud', {
+        method: 'POST',
+        headers,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { updated?: boolean; state?: PublicTournamentState };
+        if (data.updated && data.state) {
+          setState(data.state);
+        }
+      }
+    } catch {
+      // ignore transient pull errors
+    }
+  }, []);
+
   const fetchState = useCallback(async () => {
     try {
       const headers: Record<string, string> = {};
@@ -126,12 +154,20 @@ export default function App() {
       const res = await fetch('/api/state', { headers });
       if (!res.ok) throw new Error('Gagal memuat data turnamen.');
       const data = (await res.json()) as PublicTournamentState;
+      currentStateUpdatedAtRef.current = data.updatedAt;
       setState(data);
       setLoadError(null);
 
       if (skipNextExpressUploadRef.current) {
         skipNextExpressUploadRef.current = false;
+        didInitialFetchRef.current = true;
         return;
+      }
+
+      if (didInitialFetchRef.current) {
+        hasLocalMutationsRef.current = true;
+      } else {
+        didInitialFetchRef.current = true;
       }
 
       if (isVerifiedAdmin && session?.role === 'admin') {
@@ -157,33 +193,81 @@ export default function App() {
 
     (async () => {
       try {
-        const cloudState = await loadTournamentStateFromFirestore(isAdminSession);
+        const [syncInfoRes, cloudState, cloudAccounts] = await Promise.all([
+          fetch('/api/state/sync-info')
+            .then((r) => (r.ok ? r.json() : { updatedAt: '', hasLocalMutations: false }))
+            .catch(() => ({ updatedAt: '', hasLocalMutations: false })),
+          loadTournamentStateFromFirestore(isAdminSession),
+          isAdminSession ? loadAdminAccessAccountsFromFirestore() : Promise.resolve([]),
+        ]);
         if (!active) return;
 
-        if (cloudState) {
+        const syncInfo = syncInfoRes as { updatedAt: string; hasLocalMutations: boolean };
+        hasLocalMutationsRef.current = Boolean(syncInfo.hasLocalMutations);
+        const cloudMs = cloudState ? Date.parse(cloudState.updatedAt) || 0 : 0;
+        const expressMs = Date.parse(syncInfo.updatedAt || '') || 0;
+        const expressIsNewer = Boolean(cloudState && syncInfo.hasLocalMutations && expressMs > cloudMs);
+
+        if (cloudState && !expressIsNewer) {
           seedFingerprintCache(cloudState);
           lastCloudUpdatedAtRef.current = cloudState.updatedAt;
+          currentStateUpdatedAtRef.current = cloudState.updatedAt;
+          hasLocalMutationsRef.current = false;
           setState(cloudState);
           setLoadError(null);
 
           if (isAdminSession && token) {
-            await syncExpressFromCloud(cloudState, token);
+            let accountsToSync = cloudAccounts;
+            if (accountsToSync.length === 0) {
+              const accRes = await fetch('/api/admin/accounts', {
+                headers: { Authorization: `Bearer ${token}` },
+              }).catch(() => null);
+              if (accRes?.ok) {
+                const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+                if (accJson.accounts && accJson.accounts.length > 0) {
+                  accountsToSync = accJson.accounts;
+                  await syncAccessAccountsToFirestore(accountsToSync);
+                }
+              }
+            }
+            if (active) {
+              await syncExpressFromCloud(
+                cloudState,
+                token,
+                accountsToSync.length > 0 ? accountsToSync : undefined
+              );
+            }
+          } else {
+            await pullCloudToExpress(token ?? undefined);
           }
         } else if (isAdminSession && token) {
-          // First-time Admin cloud initialization when Firestore has no records yet
+          // Either Cloud Firestore is empty OR local Express has newer Team/Staff mutations
           setCloudSyncing(true);
           try {
-            const res = await fetch('/api/state', {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (res.ok && active) {
-              const freshData = (await res.json()) as PublicTournamentState;
+            const [stateRes, accRes] = await Promise.all([
+              fetch('/api/state', { headers: { Authorization: `Bearer ${token}` } }),
+              fetch('/api/admin/accounts', { headers: { Authorization: `Bearer ${token}` } }),
+            ]);
+            if (stateRes.ok && active) {
+              const freshData = (await stateRes.json()) as PublicTournamentState;
               lastCloudUpdatedAtRef.current = freshData.updatedAt;
-              await syncStateToFirestore(freshData, { forceAll: true });
+              currentStateUpdatedAtRef.current = freshData.updatedAt;
+              await syncStateToFirestore(freshData, { forceAll: !cloudState });
+            }
+            if (accRes.ok && active) {
+              const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+              const localAccounts = accJson.accounts || [];
+              if (localAccounts.length > 0) {
+                await syncAccessAccountsToFirestore(localAccounts);
+              } else if (cloudAccounts.length > 0 && cloudState) {
+                await syncExpressFromCloud(cloudState, token, cloudAccounts);
+              }
             }
           } finally {
             if (active) setCloudSyncing(false);
           }
+        } else if (cloudState && expressIsNewer) {
+          lastCloudUpdatedAtRef.current = cloudState.updatedAt;
         }
       } catch (err) {
         console.error('Initial Cloud Firestore load error:', err);
@@ -192,17 +276,25 @@ export default function App() {
 
     const unsubscribe = subscribeTournamentFirestore(isAdminSession, (liveCloudState) => {
       if (!active) return;
+      if (liveCloudState.updatedAt === lastCloudUpdatedAtRef.current) {
+        return;
+      }
+      const liveMs = Date.parse(liveCloudState.updatedAt) || 0;
+      const curMs = Date.parse(currentStateUpdatedAtRef.current || '') || 0;
+      if (hasLocalMutationsRef.current && liveMs <= curMs) {
+        return;
+      }
       seedFingerprintCache(liveCloudState);
+      lastCloudUpdatedAtRef.current = liveCloudState.updatedAt;
+      currentStateUpdatedAtRef.current = liveCloudState.updatedAt;
+      hasLocalMutationsRef.current = false;
       setState(liveCloudState);
       setLoadError(null);
 
-      if (
-        isAdminSession &&
-        token &&
-        liveCloudState.updatedAt !== lastCloudUpdatedAtRef.current
-      ) {
-        lastCloudUpdatedAtRef.current = liveCloudState.updatedAt;
+      if (isAdminSession && token) {
         void syncExpressFromCloud(liveCloudState, token);
+      } else {
+        void pullCloudToExpress(token ?? undefined);
       }
     });
 
@@ -210,7 +302,7 @@ export default function App() {
       active = false;
       unsubscribe();
     };
-  }, [authReady, isVerifiedAdmin, token, session?.role, syncExpressFromCloud]);
+  }, [authReady, isVerifiedAdmin, token, session?.role, syncExpressFromCloud, pullCloudToExpress]);
 
   // Real-time SSE sync within same server instance
   useEffect(() => {
@@ -219,8 +311,9 @@ export default function App() {
       try {
         const nextState = JSON.parse((event as MessageEvent).data) as PublicTournamentState;
         if (nextState && Array.isArray(nextState.teams)) {
+          currentStateUpdatedAtRef.current = nextState.updatedAt;
           setState(nextState);
-          // If privileged session, re-fetch unmasked ticket view cleanly
+          // If privileged session, re-fetch unmasked ticket view cleanly & sync Admin cloud
           if (token) {
             fetchState();
           }
@@ -240,17 +333,31 @@ export default function App() {
     }
     setCloudSyncing(true);
     try {
-      const res = await fetch('/api/state', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Gagal mengambil data terbaru dari server.');
-      const freshData = (await res.json()) as PublicTournamentState;
+      const [stateRes, accRes] = await Promise.all([
+        fetch('/api/state', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/admin/accounts', { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      if (!stateRes.ok) throw new Error('Gagal mengambil data terbaru dari server.');
+      const freshData = (await stateRes.json()) as PublicTournamentState;
       lastCloudUpdatedAtRef.current = freshData.updatedAt;
       await syncStateToFirestore(freshData, { forceAll: true });
+
+      if (accRes.ok) {
+        const accJson = (await accRes.json()) as { accounts?: AdminAccountView[] };
+        await syncAccessAccountsToFirestore(accJson.accounts || []);
+      }
     } finally {
       setCloudSyncing(false);
     }
   }, [token, isVerifiedAdmin]);
+
+  const handleSyncAccessAccounts = useCallback(
+    async (accounts: AdminAccountView[]) => {
+      if (!isVerifiedAdmin) return;
+      await syncAccessAccountsToFirestore(accounts);
+    },
+    [isVerifiedAdmin]
+  );
 
   const handleConnectGoogleCloud = useCallback(async () => {
     setCloudSyncing(true);
@@ -550,6 +657,7 @@ export default function App() {
                 cloudSyncing={cloudSyncing}
                 onSyncToCloud={handleManualSyncToCloud}
                 onConnectGoogleCloud={handleConnectGoogleCloud}
+                onSyncAccessAccounts={handleSyncAccessAccounts}
               />
             )}
 

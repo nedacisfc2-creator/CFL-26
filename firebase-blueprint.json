@@ -26,6 +26,35 @@
       },
       "required": ["uid", "email", "role", "label", "createdAt", "updatedAt"]
     },
+    "AdminAccessAccountDoc": {
+      "title": "AdminAccessAccountDoc",
+      "description": "Admin-managed delegated access code records for teams, ticketing, and stats staff synced across Admin devices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["team", "ticketing", "stats"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "displayCode": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "codeLookupId": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "role", "label", "displayCode", "codeLookupId", "updatedAt"]
+    },
+    "AccessCodeIndexDoc": {
+      "title": "AccessCodeIndexDoc",
+      "description": "SHA-256 keyed lookup record (zero secrets/PII) allowing access-code verification across devices without Google login",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["team", "ticketing", "stats"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "role", "label", "active", "updatedAt"]
+    },
     "TournamentSettingsDoc": {
       "title": "TournamentSettingsDoc",
       "description": "Global tournament configuration, format, awards, branding, and ticket design settings",
@@ -215,6 +244,14 @@
     "/tickets/{ticketId}": {
       "schema": { "$ref": "#/entities/TicketDoc" },
       "description": "Private QR tickets and buyer details restricted to Admin and Ticketing staff"
+    },
+    "/admin_access_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/AdminAccessAccountDoc" },
+      "description": "Admin-only list of generated access codes synced across Admin sessions"
+    },
+    "/access_code_index/{codeHash}": {
+      "schema": { "$ref": "#/entities/AccessCodeIndexDoc" },
+      "description": "SHA-256 keyed access code status and role lookup without exposing plaintext codes or PII"
     }
   }
 }

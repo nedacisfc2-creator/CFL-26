@@ -17,6 +17,7 @@ import {
   OperationType,
 } from '../firebase';
 import type {
+  AdminAccountView,
   GalleryItem,
   Match,
   Player,
@@ -620,4 +621,150 @@ export function seedFingerprintCache(state: PublicTournamentState): void {
       syncedFingerprints.set(`tickets/${d.id}`, JSON.stringify(d));
     }
   }
+}
+
+export async function computeCodeLookupId(rawCode: string): Promise<string> {
+  const normalized = `CFL2026_ACCESS_V1:${rawCode.trim()}`;
+  const bytes = new TextEncoder().encode(normalized);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function loadAdminAccessAccountsFromFirestore(): Promise<AdminAccountView[]> {
+  if (
+    !auth.currentUser ||
+    !auth.currentUser.emailVerified ||
+    auth.currentUser.email?.toLowerCase().trim() !== ADMIN_BOOTSTRAP_EMAIL
+  ) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(query(collection(db, 'admin_access_accounts'), limit(200)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        role: (data.role as AdminAccountView['role']) || 'team',
+        label: String(data.label || 'Akun CFL'),
+        teamId: typeof data.teamId === 'string' && data.teamId ? data.teamId : undefined,
+        displayCode: String(data.displayCode || ''),
+        updatedAt: String(data.updatedAt || new Date().toISOString()),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'admin_access_accounts');
+  }
+}
+
+export async function syncAccessAccountsToFirestore(
+  accounts: AdminAccountView[]
+): Promise<number> {
+  if (
+    !auth.currentUser ||
+    !auth.currentUser.emailVerified ||
+    auth.currentUser.email?.toLowerCase().trim() !== ADMIN_BOOTSTRAP_EMAIL
+  ) {
+    return 0;
+  }
+
+  let existingCloudDocs: {
+    id: string;
+    codeLookupId: string;
+    role: AdminAccountView['role'];
+    label: string;
+    teamId?: string;
+  }[] = [];
+
+  try {
+    const existingSnap = await getDocs(query(collection(db, 'admin_access_accounts'), limit(200)));
+    existingCloudDocs = existingSnap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: String(data.id || d.id),
+        codeLookupId: String(data.codeLookupId || ''),
+        role: (data.role as AdminAccountView['role']) || 'team',
+        label: String(data.label || 'Akun CFL'),
+        teamId: typeof data.teamId === 'string' && data.teamId ? data.teamId : undefined,
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'admin_access_accounts');
+  }
+
+  const nowIso = new Date().toISOString();
+  const batch = writeBatch(db);
+  const desiredIds = new Set<string>();
+  const desiredHashes = new Set<string>();
+  let opsCount = 0;
+
+  for (const acc of accounts) {
+    const cleanCode = acc.displayCode.trim();
+    if (cleanCode.length < 4) continue;
+    const accId = safeFirestoreId(acc.id);
+    const codeLookupId = await computeCodeLookupId(cleanCode);
+    const updatedAt = clampString(acc.updatedAt, 64, nowIso);
+    const cleanLabel = clampString(acc.label, 120, 'Akun CFL');
+    const cleanTeamId = acc.teamId ? safeFirestoreId(acc.teamId) : undefined;
+
+    desiredIds.add(accId);
+    desiredHashes.add(codeLookupId);
+
+    batch.set(
+      doc(db, 'admin_access_accounts', accId),
+      stripUndefined({
+        id: accId,
+        role: acc.role,
+        label: cleanLabel,
+        teamId: cleanTeamId,
+        displayCode: clampString(cleanCode, 40),
+        codeLookupId,
+        updatedAt,
+      })
+    );
+    batch.set(
+      doc(db, 'access_code_index', codeLookupId),
+      stripUndefined({
+        id: accId,
+        role: acc.role,
+        label: cleanLabel,
+        teamId: cleanTeamId,
+        active: true,
+        updatedAt,
+      })
+    );
+    opsCount += 2;
+  }
+
+  // Soft-revoke removed or replaced codes & delete removed admin_access_accounts docs
+  for (const prev of existingCloudDocs) {
+    if (!desiredIds.has(prev.id)) {
+      batch.delete(doc(db, 'admin_access_accounts', prev.id));
+      opsCount += 1;
+    }
+    if (prev.codeLookupId && !desiredHashes.has(prev.codeLookupId)) {
+      batch.set(
+        doc(db, 'access_code_index', prev.codeLookupId),
+        stripUndefined({
+          id: prev.id,
+          role: prev.role,
+          label: prev.label,
+          teamId: prev.teamId,
+          active: false,
+          updatedAt: nowIso,
+        })
+      );
+      opsCount += 1;
+    }
+  }
+
+  if (opsCount === 0) return 0;
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'admin_access_accounts');
+  }
+  return opsCount;
 }
