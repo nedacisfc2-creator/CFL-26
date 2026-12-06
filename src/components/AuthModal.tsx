@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, X } from 'lucide-react';
+import { Cloud, KeyRound, ShieldCheck, X } from 'lucide-react';
+import { signInWithGooglePopup, signOutFirebase } from '../firebase';
 import type { AuthSession } from '../types';
 
 interface AuthModalProps {
@@ -13,10 +14,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
   const [adminConfigured, setAdminConfigured] = useState<boolean>(true);
   const [mode, setMode] = useState<'login' | 'claim_admin'>('login');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setErrorMsg(null);
     fetch('/api/auth/status')
       .then((r) => r.json())
       .then((d) => {
@@ -31,6 +34,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
   }, [open]);
 
   if (!open) return null;
+
+  const handleGoogleAdminLogin = async () => {
+    setGoogleLoading(true);
+    setErrorMsg(null);
+    try {
+      const user = await signInWithGooglePopup();
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/auth/firebase-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        await signOutFirebase().catch(() => {});
+        throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
+      }
+      setCode('');
+      onSuccess(data.token, data.session);
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setErrorMsg(msg);
+      }
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,8 +109,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
               </h2>
               <p className="text-xs text-slate-500">
                 {mode === 'claim_admin'
-                  ? 'Tetapkan kode admin turnamen Anda untuk mengaktifkan kendali penuh.'
-                  : 'Masukkan kode akses Admin, Tim Sekolah, Tiketing, atau Statistik'}
+                  ? 'Tetapkan kode admin turnamen Anda atau masuk dengan akun Google Admin.'
+                  : 'Masuk sebagai Admin Cloud DB atau gunakan kode akses Tim / Petugas'}
               </p>
             </div>
           </div>
@@ -89,6 +121,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Google Admin Sign-In for Cross-Device Cloud Database Sync */}
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={handleGoogleAdminLogin}
+            disabled={googleLoading || loading}
+            className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-800 text-xs font-semibold cursor-pointer transition-colors flex items-center justify-center gap-2.5 shadow-xs"
+          >
+            <Cloud className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              {googleLoading
+                ? 'Menghubungkan Akun Google...'
+                : 'Masuk dengan Google (Admin & Cloud DB)'}
+            </span>
+          </button>
+          <p className="text-[11px] text-slate-500 text-center">
+            Gunakan akun Google Admin untuk menyimpan & menyinkronkan database di semua perangkat.
+          </p>
+        </div>
+
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-slate-200" />
+          <span className="shrink mx-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+            atau kode akses
+          </span>
+          <div className="flex-grow border-t border-slate-200" />
         </div>
 
         {!adminConfigured && (
@@ -121,7 +181,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
             </label>
             <input
               type="password"
-              autoFocus
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
@@ -138,7 +197,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || googleLoading}
             className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer transition-colors"
           >
             {loading

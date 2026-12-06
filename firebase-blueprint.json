@@ -1,0 +1,220 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registered administrator UID record for RBAC verification",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Delegated tournament role assignment for team coach, stats officer, or ticketing staff",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "team", "stats", "ticketing"] },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "label", "createdAt", "updatedAt"]
+    },
+    "TournamentSettingsDoc": {
+      "title": "TournamentSettingsDoc",
+      "description": "Global tournament configuration, format, awards, branding, and ticket design settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "season": { "type": "string", "maxLength": 64 },
+        "venue": { "type": "string", "maxLength": 160 },
+        "format": { "type": "string", "enum": ["league", "group_only", "group_knockout", "round_robin", "knockout", "custom"] },
+        "ticketingEnabled": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "format", "isPublic", "updatedAt"]
+    },
+    "TeamDoc": {
+      "title": "TeamDoc",
+      "description": "Participating futsal school team profile, jerseys, formation, and performance history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "group": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "coachName": { "type": "string", "maxLength": 120 },
+        "schoolAddress": { "type": "string", "maxLength": 240 },
+        "foundedYear": { "type": "number" },
+        "logoUrl": { "type": "string", "maxLength": 450000 },
+        "formation": { "type": "string", "enum": ["1-2-1", "2-2", "3-1", "power_play"] },
+        "fairPlayPoints": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "shortName", "group", "isPublic", "updatedAt"]
+    },
+    "PlayerDoc": {
+      "title": "PlayerDoc",
+      "description": "Registered squad player with stats and FUT card attributes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "birthDate": { "type": "string", "maxLength": 32 },
+        "nisn": { "type": "string", "maxLength": 32 },
+        "classGrade": { "type": "string", "maxLength": 32 },
+        "position": { "type": "string", "enum": ["GK", "Anchor", "Flank", "Pivot"] },
+        "jerseyNumber": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 450000 },
+        "fitnessStatus": { "type": "string", "enum": ["Bugar", "Pemulihan", "Cedera", "Akumulasi Kartu"] },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "teamId", "fullName", "position", "jerseyNumber", "isPublic", "updatedAt"]
+    },
+    "MatchDoc": {
+      "title": "MatchDoc",
+      "description": "Tournament match fixture, score, lineup, events, team statistics, and AI analysis",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roundLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "stage": { "type": "string", "enum": ["group", "quarterfinal", "semifinal", "final", "round_robin", "custom"] },
+        "date": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "time": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "venue": { "type": "string", "maxLength": 160 },
+        "homeTeamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "awayTeamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["scheduled", "live", "finished"] },
+        "homeScore": { "type": "number" },
+        "awayScore": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "roundLabel", "stage", "date", "time", "homeTeamId", "awayTeamId", "status", "homeScore", "awayScore", "isPublic", "updatedAt"]
+    },
+    "GalleryDoc": {
+      "title": "GalleryDoc",
+      "description": "Public tournament photo gallery item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dayLabel": { "type": "string", "maxLength": 80 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "caption": { "type": "string", "maxLength": 500 },
+        "photographer": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "dayLabel", "imageUrl", "createdAt", "isPublic", "updatedAt"]
+    },
+    "NotificationDoc": {
+      "title": "NotificationDoc",
+      "description": "Tournament announcement and team alert",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teamId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "type": { "type": "string", "enum": ["schedule", "result", "admin"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "isPublic": { "type": "boolean" }
+      },
+      "required": ["id", "teamId", "title", "message", "type", "createdAt", "isPublic"]
+    },
+    "TicketPackageDoc": {
+      "title": "TicketPackageDoc",
+      "description": "Non-PII public ticket availability summary per match and category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "matchLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchDate": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "price": { "type": "number" },
+        "availableCount": { "type": "number" },
+        "totalCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "matchId", "matchLabel", "category", "price", "availableCount", "totalCount", "isPublic", "updatedAt"]
+    },
+    "TicketDoc": {
+      "title": "TicketDoc",
+      "description": "Individual QR ticket with private buyer details accessible only to Admin and Ticketing staff",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "matchLabel": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "matchDate": { "type": "string", "maxLength": 32 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "price": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "sold", "checked_in"] },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "code", "matchId", "matchLabel", "category", "price", "status", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Explicit administrator UID records"
+    },
+    "/staff_roles/{userId}": {
+      "schema": { "$ref": "#/entities/StaffRole" },
+      "description": "Delegated staff role assignments keyed by Firebase Auth UID"
+    },
+    "/tournament_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/TournamentSettingsDoc" },
+      "description": "Global tournament settings and branding configuration"
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/TeamDoc" },
+      "description": "Participating teams roster metadata"
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerDoc" },
+      "description": "Players belonging to participating teams"
+    },
+    "/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchDoc" },
+      "description": "Match schedule, scores, lineups, events, and statistics"
+    },
+    "/gallery/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryDoc" },
+      "description": "Public photo gallery items"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationDoc" },
+      "description": "Tournament notifications"
+    },
+    "/ticket_packages/{packageId}": {
+      "schema": { "$ref": "#/entities/TicketPackageDoc" },
+      "description": "Non-PII public ticket availability catalog"
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/TicketDoc" },
+      "description": "Private QR tickets and buyer details restricted to Admin and Ticketing staff"
+    }
+  }
+}

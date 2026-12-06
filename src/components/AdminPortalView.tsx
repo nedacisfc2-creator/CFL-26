@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Clock,
+  Cloud,
   Copy,
   Download,
   Image as ImageIcon,
@@ -14,6 +15,7 @@ import {
   Palette,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -51,6 +53,10 @@ interface AdminPortalViewProps {
   token: string | null;
   onOpenLogin: () => void;
   onRefreshState: () => void;
+  cloudConnected?: boolean;
+  cloudSyncing?: boolean;
+  onSyncToCloud?: () => Promise<void>;
+  onConnectGoogleCloud?: () => Promise<void>;
 }
 
 interface FlyerSpec {
@@ -73,6 +79,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   token,
   onOpenLogin,
   onRefreshState,
+  cloudConnected = false,
+  cloudSyncing = false,
+  onSyncToCloud,
+  onConnectGoogleCloud,
 }) => {
   const isAdmin = session?.role === 'admin';
   const [tab, setTab] = useState<'settings' | 'branding' | 'matches' | 'accounts' | 'flyer' | 'media'>('settings');
@@ -198,19 +208,28 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   };
 
   useEffect(() => {
+    setTName(state.settings.name);
+    setTSub(state.settings.subtitle);
+    setTSeason(state.settings.season);
+    setTVenue(state.settings.venue);
+    setTFormat(state.settings.format);
+    setTGroupLegMode(state.settings.groupLegMode ?? 'single');
+    setTHalfDuration(state.settings.halfDurationMinutes ?? 20);
+    setTHalftime(state.settings.halftimeMinutes ?? 5);
+    setTMatchBreak(state.settings.matchBreakMinutes ?? 10);
+    setTStartDate(state.settings.scheduleStartDate ?? '2026-12-10');
+    setTStartTime(state.settings.scheduleStartTime ?? '08:00');
+    setTLeg2StartDate(state.settings.leg2StartDate ?? '2026-12-17');
+    setTLeg2StartTime(state.settings.leg2StartTime ?? '08:00');
+    setTLeg2HalfDuration(
+      state.settings.leg2HalfDurationMinutes ?? state.settings.halfDurationMinutes ?? 20
+    );
     setTTicketing(state.settings.ticketingEnabled);
-  }, [state.settings.ticketingEnabled]);
-
-  useEffect(() => {
     setTAwards(state.settings.awards);
-  }, [state.settings.awards]);
-
-  useEffect(() => {
     if (state.settings.branding) {
       setTBranding({ ...defaultBranding, ...state.settings.branding });
     }
-    setTSeason(state.settings.season);
-  }, [state.settings.branding, state.settings.season]);
+  }, [state.settings]);
 
   useEffect(() => {
     if (isAdmin && tab === 'accounts') {
@@ -922,12 +941,56 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   return (
     <div className="space-y-6 pb-8">
       {/* Admin Header */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-emerald-700">Admin Full Control Panel</p>
-          <h1 className="font-display text-2xl font-bold text-slate-900">Kendali Turnamen Ciamis Futsal League</h1>
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-emerald-700">Admin Full Control Panel</p>
+            <h1 className="font-display text-2xl font-bold text-slate-900">Kendali Turnamen Ciamis Futsal League</h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {cloudConnected ? (
+              onSyncToCloud && (
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => {
+                    void onSyncToCloud().then(() => {
+                      showMsg('Seluruh database turnamen berhasil disimpan & disinkronkan ke Cloud.');
+                    }).catch((err) => {
+                      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyinkronkan ke Cloud.');
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                  {cloudSyncing ? 'Menyimpan...' : 'Simpan Database ke Cloud'}
+                </button>
+              )
+            ) : (
+              onConnectGoogleCloud && (
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => {
+                    void onConnectGoogleCloud().then(() => {
+                      showMsg('Akun Google Admin terhubung. Database tersinkronisasi lintas perangkat.');
+                    }).catch((err) => {
+                      const msg = err instanceof Error ? err.message : 'Gagal menghubungkan Google Cloud.';
+                      if (!msg.includes('popup-closed-by-user')) {
+                        setErrorMsg(msg);
+                      }
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                  {cloudSyncing ? 'Menghubungkan...' : 'Hubungkan Google Cloud DB'}
+                </button>
+              )
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-fit">
           {(
             [
               { id: 'settings', label: 'Turnamen & Awards' },

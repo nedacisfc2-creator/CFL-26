@@ -419,6 +419,110 @@ async function startServer(): Promise<void> {
     res.json({ session });
   });
 
+  app.post('/api/auth/firebase-login', async (req, res) => {
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken) {
+      res.status(400).json({ error: 'Token Firebase tidak tersedia.' });
+      return;
+    }
+
+    try {
+      const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+      if (!fs.existsSync(cfgPath)) {
+        res.status(503).json({ error: 'Konfigurasi Firebase belum tersedia di server.' });
+        return;
+      }
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string };
+      if (!cfg.apiKey) {
+        res.status(503).json({ error: 'API Key Firebase tidak ditemukan.' });
+        return;
+      }
+
+      const verifyRes = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: 'Token Google/Firebase tidak valid atau kedaluwarsa.' });
+        return;
+      }
+
+      const lookup = (await verifyRes.json()) as {
+        users?: { localId?: string; email?: string; emailVerified?: boolean; displayName?: string }[];
+      };
+      const fbUser = lookup.users?.[0];
+      const email = fbUser?.email?.toLowerCase().trim() ?? '';
+
+      if (!fbUser || !fbUser.emailVerified || !email) {
+        res.status(401).json({ error: 'Email Google belum terverifikasi.' });
+        return;
+      }
+
+      const adminEmail = (process.env.FIREBASE_ADMIN_EMAIL || 'ciamisfutsalleague@gmail.com')
+        .toLowerCase()
+        .trim();
+      if (email !== adminEmail) {
+        res.status(403).json({
+          error: `Akun Google ${email} bukan akun Admin terdaftar. Gunakan kode akses Tim/Petugas atau masuk dengan email admin.`,
+        });
+        return;
+      }
+
+      const session: AuthSession = {
+        role: 'admin',
+        label: `Admin Turnamen (${fbUser.displayName || email})`,
+      };
+      res.json({ token: signSessionToken(session), session });
+    } catch {
+      res.status(500).json({ error: 'Gagal memverifikasi sesi Google Firebase.' });
+    }
+  });
+
+  app.post('/api/state/sync-from-cloud', requireRole(['admin']), (req, res) => {
+    const cloudState = req.body?.cloudState as PublicTournamentState | undefined;
+    if (
+      !cloudState ||
+      !cloudState.settings ||
+      !Array.isArray(cloudState.teams) ||
+      !Array.isArray(cloudState.players) ||
+      !Array.isArray(cloudState.matches)
+    ) {
+      res.status(400).json({ error: 'Struktur data cloud tidak valid.' });
+      return;
+    }
+
+    const incomingTickets = Array.isArray(cloudState.tickets) ? cloudState.tickets : [];
+    const hasUnmaskedTickets = incomingTickets.some((t) => t.code && !t.code.includes('•'));
+
+    db.state = {
+      settings: {
+        ...db.state.settings,
+        ...cloudState.settings,
+        branding: {
+          ...DEFAULT_APP_BRANDING,
+          ...(cloudState.settings.branding ?? {}),
+        },
+      },
+      teams: cloudState.teams,
+      players: cloudState.players,
+      matches: cloudState.matches,
+      gallery: Array.isArray(cloudState.gallery) ? cloudState.gallery : db.state.gallery,
+      notifications: Array.isArray(cloudState.notifications)
+        ? cloudState.notifications
+        : db.state.notifications,
+      tickets: hasUnmaskedTickets ? incomingTickets : db.state.tickets,
+      updatedAt: cloudState.updatedAt || new Date().toISOString(),
+    };
+
+    broadcastState();
+    res.json({ ok: true, state: db.state });
+  });
+
   // ==================== TEAM PORTAL ROUTES ====================
   app.put('/api/teams/:teamId/profile', requireRole(['admin', 'team']), (req, res) => {
     const session = getSession(req)!;
