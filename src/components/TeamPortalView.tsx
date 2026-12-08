@@ -208,10 +208,10 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
   if (!isAuthorized) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-12 text-center max-w-xl mx-auto my-8 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-5 sm:p-8 md:p-12 text-center max-w-xl mx-auto my-4 sm:my-8 space-y-4">
         <Lock className="w-10 h-10 text-emerald-700 mx-auto" />
-        <h2 className="font-display text-2xl font-bold text-slate-900">Portal Resmi Akun Tim Sekolah</h2>
-        <p className="text-sm text-slate-600 leading-relaxed">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">Portal Resmi Akun Tim Sekolah</h2>
+        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
           Masuk menggunakan <strong>Kode Akses Tim</strong> yang diberikan oleh Admin CFL 2026 untuk mengelola data pemain, foto Kartu FUT, import/export CSV, susunan pemain (DSP), pilihan jersey, dan papan taktik.
         </p>
         <button
@@ -485,23 +485,23 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
   const coords = FORMATION_COORDS[formationDraft] || FORMATION_COORDS['1-2-1'];
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-4 sm:space-y-6 pb-4 sm:pb-8">
       {/* Header */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 no-print">
-        <div className="flex items-center gap-4">
-          <TeamLogo team={activeTeam} size="md" />
-          <div>
-            <p className="text-xs font-semibold text-emerald-700">
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 no-print">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <TeamLogo team={activeTeam} size="md" className="shrink-0" />
+          <div className="min-w-0">
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-700 truncate">
               Portal Akun Tim · {activeTeam.group} · {activeTeam.shortName}
             </p>
-            <h1 className="font-display text-2xl font-bold text-slate-900">{activeTeam.name}</h1>
-            <p className="text-xs text-slate-500">
+            <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 truncate">{activeTeam.name}</h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate">
               {activeTeam.coachName} · {teamPlayers.length} Pemain Terdaftar
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full lg:w-auto">
           {session?.role === 'admin' && (
             <select
               value={activeTeam.id}
@@ -509,7 +509,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 setAdminSelectedTeamId(e.target.value);
                 setLineupLoadedMatchId('');
               }}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
+              className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
             >
               {state.teams.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -519,7 +519,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
             </select>
           )}
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto">
             {(
               [
                 { id: 'overview', label: 'Ringkasan' },
@@ -533,7 +533,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
                   tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -557,10 +557,10 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
       {/* TAB 1: OVERVIEW & NOTIFICATIONS */}
       {tab === 'overview' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
-              <h2 className="font-display text-lg font-bold text-slate-900 mb-3">Grafik Perkembangan Performa Tim</h2>
+        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 mb-3">Grafik Perkembangan Performa Tim</h2>
               <div className="grid md:grid-cols-2 gap-4 items-center">
                 {activeTeam.performanceHistory.length > 0 && (
                   <TeamRadarChart
@@ -577,27 +577,27 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
-              <h2 className="font-display text-lg font-bold text-slate-900 mb-3">Klasemen {activeTeam.group}</h2>
-              <div className="overflow-x-auto">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 mb-3">Klasemen {activeTeam.group}</h2>
+              <div className="overflow-x-auto -mx-1 px-1">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2">#</th>
-                      <th className="py-2">Tim</th>
-                      <th className="py-2 text-right">MN</th>
-                      <th className="py-2 text-right">SG</th>
-                      <th className="py-2 text-right">Poin</th>
+                      <th className="py-2 pr-2">#</th>
+                      <th className="py-2 pr-2">Tim</th>
+                      <th className="py-2 px-1.5 text-right">MN</th>
+                      <th className="py-2 px-1.5 text-right">SG</th>
+                      <th className="py-2 pl-1.5 text-right">Poin</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {standings.map((r, i) => (
                       <tr key={r.teamId} className={r.teamId === activeTeam.id ? 'bg-emerald-50/70 font-semibold' : ''}>
-                        <td className="py-2.5 font-mono">{i + 1}</td>
-                        <td className="py-2.5">{r.teamName}</td>
-                        <td className="py-2.5 text-right font-mono">{r.played}</td>
-                        <td className="py-2.5 text-right font-mono">{r.goalDifference}</td>
-                        <td className="py-2.5 text-right font-mono font-bold">{r.points}</td>
+                        <td className="py-2.5 pr-2 font-mono">{i + 1}</td>
+                        <td className="py-2.5 pr-2 max-w-[140px] sm:max-w-none truncate">{r.teamName}</td>
+                        <td className="py-2.5 px-1.5 text-right font-mono">{r.played}</td>
+                        <td className="py-2.5 px-1.5 text-right font-mono">{r.goalDifference}</td>
+                        <td className="py-2.5 pl-1.5 text-right font-mono font-bold">{r.points}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -606,15 +606,15 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5 space-y-6">
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+          <div className="lg:col-span-5 space-y-4 sm:space-y-6">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <Bell className="w-4 h-4 text-emerald-700" />
-                <h2 className="font-display text-lg font-bold text-slate-900">Pemberitahuan & Jadwal Tim</h2>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Pemberitahuan & Jadwal Tim</h2>
               </div>
               <div className="divide-y divide-slate-100">
                 {teamNotifications.map((n) => (
-                  <div key={n.id} className="py-3">
+                  <div key={n.id} className="py-2.5 sm:py-3">
                     <p className="font-semibold text-sm text-slate-900">{n.title}</p>
                     <p className="text-xs text-slate-600 mt-1">{n.message}</p>
                   </div>
@@ -622,16 +622,16 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 {teamMatches.map((m) => {
                   const opp = teamMap.get(m.homeTeamId === activeTeam.id ? m.awayTeamId : m.homeTeamId);
                   return (
-                    <div key={m.id} className="py-3 flex items-center justify-between text-xs">
-                      <div>
-                        <p className="font-semibold text-slate-900">
+                    <div key={m.id} className="py-2.5 sm:py-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">
                           {m.roundLabel} vs {opp?.name}
                         </p>
                         <p className="text-slate-500">
                           {m.date} · {m.time} WIB · {m.venue}
                         </p>
                       </div>
-                      <span className="font-mono font-bold text-slate-800">
+                      <span className="font-mono font-bold text-slate-800 shrink-0">
                         {m.status === 'scheduled' ? 'Jadwal' : `${m.homeScore}-${m.awayScore}`}
                       </span>
                     </div>
@@ -645,21 +645,21 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
       {/* TAB: TEAM LOGO & BIODATA */}
       {tab === 'profile' && (
-        <form onSubmit={handleSaveTeamProfile} className="grid lg:grid-cols-12 gap-6 items-start">
+        <form onSubmit={handleSaveTeamProfile} className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
           {/* Logo Upload Card */}
-          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+          <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
             <div className="flex items-center gap-2">
               <ImagePlus className="w-5 h-5 text-emerald-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Logo Resmi Tim</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Logo Resmi Tim</h2>
             </div>
 
-            <div className="flex flex-col items-center justify-center p-6 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+            <div className="flex flex-col items-center justify-center p-4 sm:p-6 rounded-xl sm:rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
               {logoDraft ? (
-                <div className="w-32 h-32 rounded-2xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden shadow-sm">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden shadow-sm">
                   <img src={logoDraft} alt={`Logo ${bioName}`} className="w-full h-full object-contain" />
                 </div>
               ) : (
-                <div className="w-32 h-32 rounded-2xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-3">
+                <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-3">
                   <JerseySvg jersey={activeTeam.jerseys.home} size="md" />
                   <span className="text-[11px] text-slate-500 mt-1">Belum ada logo</span>
                 </div>
@@ -699,12 +699,12 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
           </div>
 
           {/* Biodata Form Card */}
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-emerald-700" />
+                <Building2 className="w-5 h-5 text-emerald-700 shrink-0" />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">Biodata & Identitas Tim</h2>
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Biodata & Identitas Tim</h2>
                   <p className="text-xs text-slate-500">
                     Perbarui profil sekolah, ofisial tim, kontak resmi, dan biodata publik tim Anda.
                   </p>
@@ -807,7 +807,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
               >
                 {savingProfile ? 'Menyimpan...' : 'Simpan Logo & Biodata Tim'}
               </button>
@@ -818,19 +818,19 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
       {/* TAB 2: SQUAD CRUD + PHOTO + CSV + FUT */}
       {tab === 'squad' && (
-        <div className="space-y-6">
+        <div className="space-y-4 sm:space-y-6">
           {/* Form + CSV Actions */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5 sm:pb-4">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   {editingPlayerId ? 'Edit Data Pemain' : 'Tambah Pemain Baru'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Field wajib: Nama Lengkap, Tanggal Lahir, NISN, Kelas, Posisi & Nomor Punggung
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => exportPlayersToCsv(activeTeam, teamPlayers)}
@@ -944,10 +944,10 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 </div>
               </div>
 
-              <div className="sm:col-span-2 lg:col-span-4 flex items-center gap-3 pt-1">
+              <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2.5 pt-1">
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   {editingPlayerId ? 'Simpan Perubahan Pemain' : 'Tambahkan Pemain'}
@@ -956,7 +956,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                   <button
                     type="button"
                     onClick={resetPlayerForm}
-                    className="px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold cursor-pointer"
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold cursor-pointer"
                   >
                     Batal Edit
                   </button>
@@ -966,9 +966,9 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
           </div>
 
           {/* Squad List / FUT Cards */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <h3 className="font-display text-lg font-bold text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+              <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 Daftar Skuad ({teamPlayers.length} Pemain)
               </h3>
               <button
@@ -987,15 +987,15 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto -mx-1 px-1">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500">
                       <th className="py-2.5 pr-3">Pemain</th>
                       <th className="py-2.5 px-2">NISN / Kelas</th>
-                      <th className="py-2.5 px-2">Tgl Lahir</th>
+                      <th className="hidden md:table-cell py-2.5 px-2">Tgl Lahir</th>
                       <th className="py-2.5 px-2">Posisi</th>
-                      <th className="py-2.5 px-2">Kebugaran</th>
+                      <th className="hidden sm:table-cell py-2.5 px-2">Kebugaran</th>
                       <th className="py-2.5 px-2 text-right">OVR</th>
                       <th className="py-2.5 pl-2 text-right">Aksi</th>
                     </tr>
@@ -1012,8 +1012,8 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                                 `#${p.jerseyNumber}`
                               )}
                             </div>
-                            <div>
-                              <p className="font-semibold text-slate-900">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate max-w-[130px] sm:max-w-none">
                                 #{p.jerseyNumber} {p.fullName}
                               </p>
                               <p className="text-[11px] text-slate-500">
@@ -1022,13 +1022,13 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-2 font-mono text-slate-700">
+                        <td className="py-3 px-2 font-mono text-slate-700 whitespace-nowrap">
                           {p.nisn}
                           <span className="block font-sans text-slate-500">{p.classGrade}</span>
                         </td>
-                        <td className="py-3 px-2 font-mono text-slate-600">{p.birthDate}</td>
+                        <td className="hidden md:table-cell py-3 px-2 font-mono text-slate-600 whitespace-nowrap">{p.birthDate}</td>
                         <td className="py-3 px-2 font-semibold text-slate-800">{p.position}</td>
-                        <td className="py-3 px-2">
+                        <td className="hidden sm:table-cell py-3 px-2 whitespace-nowrap">
                           <span className={p.fitnessStatus === 'Bugar' ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
                             {p.fitnessStatus}
                           </span>
@@ -1088,24 +1088,24 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
       {/* TAB 3: LINEUP DSP & PRE-MATCH JERSEY SELECTION */}
       {tab === 'lineup' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 no-print">
+        <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-5 sm:space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-slate-100 pb-3.5 sm:pb-4 no-print">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 Daftar Susunan Pemain (DSP) & Pemilihan Jersey Laga
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500">
                 Pilih 5 pemain inti, cadangan, kapten, serta jersey Home/Away sebelum kick-off. Siap cetak A4.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
               <select
                 value={activeMatch?.id ?? ''}
                 onChange={(e) => {
                   setSelectedMatchId(e.target.value);
                   setLineupLoadedMatchId('');
                 }}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
+                className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold bg-white"
               >
                 {teamMatches.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -1116,7 +1116,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
               >
                 <Printer className="w-4 h-4" /> Cetak DSP (A4)
               </button>
@@ -1299,18 +1299,18 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
       {/* TAB 4: TACTICAL BOARD & JERSEY DESIGNER */}
       {tab === 'tactics' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
+        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
           {/* Tactical Court Board */}
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-slate-900">Papan Taktik & Formasi Futsal</h2>
-              <div className="flex gap-1 p-1 bg-slate-100 rounded-lg">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Papan Taktik & Formasi Futsal</h2>
+              <div className="flex gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
                 {(['1-2-1', '2-2', '3-1', 'power_play'] as const).map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => setFormationDraft(f)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer ${
+                    className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
                       formationDraft === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                     }`}
                   >
@@ -1380,10 +1380,10 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
           </div>
 
           {/* Jersey Customizer */}
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-5">
+          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5">
             <div className="flex items-center gap-2">
               <Shirt className="w-5 h-5 text-emerald-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Desainer Jersey Tim (Home & Away)</h2>
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Desainer Jersey Tim (Home & Away)</h2>
             </div>
 
             {(
@@ -1392,11 +1392,11 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
                 { title: 'Jersey Tandang (Away)', state: awayJerseyDraft, setter: setAwayJerseyDraft },
               ] as const
             ).map((kit) => (
-              <div key={kit.title} className="border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="space-y-2 flex-1">
+              <div key={kit.title} className="border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                  <div className="space-y-2 flex-1 w-full">
                     <h3 className="font-display font-bold text-sm text-slate-900">{kit.title}</h3>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2 text-xs">
                       <div>
                         <label className="block text-slate-600 mb-1">Template Corak</label>
                         <select

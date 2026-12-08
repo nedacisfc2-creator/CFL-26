@@ -335,21 +335,21 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     : undefined;
 
   return (
-    <div className="space-y-8 pb-6">
+    <div className="space-y-5 sm:space-y-8 pb-4 sm:pb-6">
       {/* Header & Mode Switcher */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-indigo-600">Pusat Analitik & Tim Statistik Profesional</p>
-          <h1 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <p className="text-[11px] sm:text-xs font-semibold text-indigo-600">Pusat Analitik & Tim Statistik Profesional</p>
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 mt-0.5 leading-snug">
             Analisis Pertandingan AI, Grafik Performa & Kartu FUT
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full lg:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('ai_video')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'ai_video' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -358,7 +358,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('pro_stats')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'pro_stats' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -367,7 +367,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('fut_editor')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
               subTab === 'fut_editor' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -378,9 +378,9 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
       {/* TAB 1: AI VIDEO ANALYSIS + COACH TRAINING RECOMMENDATIONS */}
       {subTab === 'ai_video' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
-            <h2 className="font-display text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
+        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
@@ -489,24 +489,24 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             </button>
           </div>
 
-          <div className="lg:col-span-7 space-y-5">
+          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
             {activeAnalysis ? (
               <>
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+                <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                     <div>
-                      <p className="text-xs font-semibold text-indigo-600">{activeAnalysis.sourceLabel}</p>
-                      <h3 className="font-display text-lg font-bold text-slate-900">Ringkasan Taktik & Deteksi Event AI</h3>
+                      <p className="text-[11px] sm:text-xs font-semibold text-indigo-600">{activeAnalysis.sourceLabel}</p>
+                      <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">Ringkasan Taktik & Deteksi Event AI</h3>
                     </div>
-                    <span className="text-xs font-medium text-slate-500">
+                    <span className="text-[11px] sm:text-xs font-medium text-slate-500">
                       Fokus Utama: {activeAnalysis.recommendedFocus}
                     </span>
                   </div>
 
-                  <p className="text-sm text-slate-700 leading-relaxed">{activeAnalysis.summary}</p>
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{activeAnalysis.summary}</p>
 
-                  <div className="grid md:grid-cols-2 gap-4 pt-2">
-                    <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+                  <div className="grid md:grid-cols-2 gap-3 sm:gap-4 pt-1 sm:pt-2">
+                    <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4 bg-slate-50/60">
                       <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Temuan Taktik</h4>
                       <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
                         {activeAnalysis.tacticalFindings?.map((item, i) => (
@@ -515,7 +515,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                       </ul>
                     </div>
 
-                    <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
+                    <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4 bg-slate-50/60">
                       <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Event Kunci Terdeteksi</h4>
                       <div className="space-y-2 text-xs">
                         {activeAnalysis.keyEventsDetected?.map((ev, i) => (
@@ -532,13 +532,13 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
                 {/* Coach Training Program Recommendation */}
                 {activeAnalysis.trainingProgram && (
-                  <div className="bg-white border border-emerald-200 rounded-2xl p-5 md:p-6 space-y-4">
+                  <div className="bg-white border border-emerald-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                       <div className="flex items-center gap-2">
-                        <ClipboardList className="w-5 h-5 text-emerald-700" />
+                        <ClipboardList className="w-5 h-5 text-emerald-700 shrink-0" />
                         <div>
-                          <p className="text-xs font-semibold text-emerald-700">Rekomendasi Program Latihan Pelatih</p>
-                          <h3 className="font-display text-lg font-bold text-slate-900">
+                          <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Rekomendasi Program Latihan Pelatih</p>
+                          <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                             {activeAnalysis.trainingProgram.sessionTitle}
                           </h3>
                         </div>
@@ -607,9 +607,9 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
       {/* TAB 2: PRO STATS INPUT */}
       {subTab === 'pro_stats' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-6">
+        <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-6">
           {!canEditStats && (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-3.5 sm:p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs text-amber-900">
                 <Lock className="w-4 h-4 shrink-0" />
                 <span>Mode hanya-baca. Masuk sebagai <strong>Admin</strong> atau <strong>Tim Statistik</strong> untuk mencatat statistik laga secara real-time.</span>
@@ -617,14 +617,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                className="px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
               >
                 Masuk dengan Kode Akses
               </button>
             </div>
           )}
 
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid md:grid-cols-2 gap-3.5 sm:gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
               <select
@@ -646,14 +646,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             </div>
 
             {selectedMatch && (
-              <div className="flex flex-wrap items-end gap-3">
-                <div>
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-2.5 sm:gap-3">
+                <div className="col-span-2 sm:col-span-1">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Status Laga</label>
                   <select
                     disabled={!canEditStats || statsSaving}
                     value={selectedMatch.status}
                     onChange={(e) => handleUpdateMatchStats({ status: e.target.value })}
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white disabled:opacity-60"
+                    className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white disabled:opacity-60"
                   >
                     <option value="scheduled">Terjadwal</option>
                     <option value="live">LIVE Berlangsung</option>
@@ -662,7 +662,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1 truncate">
                     Skor {teamMap.get(selectedMatch.homeTeamId)?.shortName}
                   </label>
                   <input
@@ -671,12 +671,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     disabled={!canEditStats}
                     value={selectedMatch.homeScore}
                     onChange={(e) => handleUpdateMatchStats({ homeScore: Number(e.target.value) })}
-                    className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold"
+                    className="w-full sm:w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold text-center"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1 truncate">
                     Skor {teamMap.get(selectedMatch.awayTeamId)?.shortName}
                   </label>
                   <input
@@ -685,7 +685,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     disabled={!canEditStats}
                     value={selectedMatch.awayScore}
                     onChange={(e) => handleUpdateMatchStats({ awayScore: Number(e.target.value) })}
-                    className="w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold"
+                    className="w-full sm:w-20 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold text-center"
                   />
                 </div>
               </div>
@@ -693,7 +693,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           </div>
 
           {selectedMatch && (
-            <div className="grid lg:grid-cols-12 gap-6 pt-2 items-start">
+            <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 pt-1 sm:pt-2 items-start">
               {/* Match Team Stats Editor */}
               <div className="lg:col-span-5 border border-slate-200 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
@@ -746,8 +746,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </div>
 
               {/* Event Logger: Split Kandang & Tandang + Fast 1-Tap Logging */}
-              <div className="lg:col-span-7 border border-slate-200 rounded-xl p-4 md:p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div className="lg:col-span-7 border border-slate-200 rounded-xl p-3.5 sm:p-4 md:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
                   <div>
                     <h3 className="font-display font-bold text-sm text-slate-900">
                       Catat Event Pertandingan
@@ -760,11 +760,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                   </div>
 
                   {/* Mode Switcher */}
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-[11px]">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-[11px] w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setRapidLogMode(false)}
-                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`px-2.5 py-1.5 sm:py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap transition-colors text-center ${
                         !rapidLogMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                       }`}
                     >
@@ -773,7 +773,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setRapidLogMode(true)}
-                      className={`px-2.5 py-1 rounded-md font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`px-2.5 py-1.5 sm:py-1 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
                         rapidLogMode ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'
                       }`}
                     >
@@ -874,7 +874,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     <p className="text-[11px] font-semibold text-emerald-800">
                       1. Pilih Jenis Event Aktif (lalu langsung klik pemain di bawah):
                     </p>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
                       {EVENT_ACTIONS.map((act) => (
                         <button
                           key={act.type}
@@ -1249,7 +1249,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
       {/* TAB 3: FUT PLAYER CARD EDITOR */}
       {subTab === 'fut_editor' && futPreviewPlayer && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 grid lg:grid-cols-12 gap-6 items-start">
+        <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 grid lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           <div className="lg:col-span-4 flex flex-col items-center gap-4">
             <div className="w-full">
               <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pemain</label>
@@ -1268,9 +1268,9 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             <FutCard player={futPreviewPlayer} team={teamMap.get(futPreviewPlayer.teamId)} showDownload />
           </div>
 
-          <div className="lg:col-span-8 space-y-5">
+          <div className="lg:col-span-8 space-y-4 sm:space-y-5">
             {!canEditStats && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-900">
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
                 <span>Masuk sebagai <strong>Tim Statistik</strong> atau <strong>Admin</strong> untuk mengubah rating FUT pemain.</span>
                 <button
                   type="button"
@@ -1284,14 +1284,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-2">Tier Kartu FUT</label>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
                 {(['gold', 'emerald', 'totw', 'icon'] as const).map((tier) => (
                   <button
                     key={tier}
                     type="button"
                     disabled={!canEditStats}
                     onClick={() => setFutTier(tier)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 ${
+                    className={`px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 text-center ${
                       futTier === tier
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-300'
@@ -1303,7 +1303,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-4">
+            <div className="grid sm:grid-cols-2 gap-3 sm:gap-4">
               {(futSelectedPlayer.position === 'GK'
                 ? [
                     { key: 'pac', label: 'DIV (Diving)' },
@@ -1343,7 +1343,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pt-2">
               <p className="text-xs text-slate-600">
                 Overall Rating (OVR) dihitung otomatis:{' '}
                 <strong className="font-mono text-base text-slate-900">{futPreviewPlayer.fut.ovr}</strong>
@@ -1352,7 +1352,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 type="button"
                 disabled={!canEditStats || statsSaving}
                 onClick={handleSaveFut}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer text-center"
               >
                 Simpan Atribut FUT
               </button>
@@ -1363,16 +1363,16 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
       )}
 
       {/* Team Performance Charts Showcase */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-bold text-slate-900">Grafik Performa & Tren Antar Laga Tim</h2>
-            <p className="text-xs text-slate-500">Efektivitas serangan, soliditas pertahanan, akurasi passing, transisi, dan disiplin</p>
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Grafik Performa & Tren Antar Laga Tim</h2>
+            <p className="text-[11px] sm:text-xs text-slate-500">Efektivitas serangan, soliditas pertahanan, akurasi passing, transisi, dan disiplin</p>
           </div>
           <select
             value={focusTeam?.id ?? ''}
             onChange={(e) => setFocusTeamId(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
           >
             {state.teams.map((t) => (
               <option key={t.id} value={t.id}>
@@ -1383,8 +1383,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         </div>
 
         {focusTeam && (
-          <div className="grid md:grid-cols-2 gap-6 items-center pt-2">
-            <div className="border border-slate-200 rounded-xl p-4">
+          <div className="grid md:grid-cols-2 gap-4 sm:gap-6 items-center pt-1 sm:pt-2">
+            <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4">
               <h3 className="font-display font-bold text-sm text-slate-800 mb-2">Radar Performa Terkini</h3>
               {focusTeam.performanceHistory.length > 0 && (
                 <TeamRadarChart
@@ -1398,7 +1398,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 />
               )}
             </div>
-            <div className="border border-slate-200 rounded-xl p-4">
+            <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4">
               <h3 className="font-display font-bold text-sm text-slate-800 mb-3">Tren Perkembangan Laga</h3>
               <TeamTrendChart history={focusTeam.performanceHistory} />
             </div>

@@ -113,33 +113,33 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
       ] as const);
 
   return (
-    <div className="space-y-8 pb-6">
+    <div className="space-y-5 sm:space-y-8 pb-4 sm:pb-6">
       {/* Format Header */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 no-print">
-        <div>
-          <p className="text-xs font-semibold text-emerald-700">Format Kompetisi Aktif</p>
-          <h1 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 no-print">
+        <div className="min-w-0">
+          <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Format Kompetisi Aktif</p>
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 mt-0.5 leading-snug">
             {FORMAT_LABELS[state.settings.format]}
             {(state.settings.format === 'league' ||
               state.settings.format === 'group_only' ||
               state.settings.format === 'group_knockout' ||
               state.settings.format === 'round_robin') && (
-              <span className="text-base font-semibold text-slate-600"> · {legModeLabel}</span>
+              <span className="text-sm sm:text-base font-semibold text-slate-600"> · {legModeLabel}</span>
             )}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Durasi: 2 × {halfMins} menit (istirahat {htMins} mnt) · Poin: Menang {state.settings.pointsWin} · Seri{' '}
-            {state.settings.pointsDraw} · Kalah {state.settings.pointsLoss} · Venue: {state.settings.venue}
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-1">
+            Durasi: 2 × {halfMins} mnt (istirahat {htMins} mnt) · Poin: M {state.settings.pointsWin} · S{' '}
+            {state.settings.pointsDraw} · K {state.settings.pointsLoss} · {state.settings.venue}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full lg:w-auto">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setStageFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 ${
                 stageFilter === tab.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -154,38 +154,38 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
 
       {/* Standings Table Only */}
       {stageFilter === 'standings' && (
-        <section className="space-y-5 no-print">
+        <section className="space-y-4 sm:space-y-5 no-print">
           {standingsGroups.map((grp) => (
             <div
               key={grp.title}
-              className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4"
+              className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-emerald-700" />
-                  <h2 className="font-display text-xl font-bold text-slate-900">{grp.title}</h2>
+                  <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700 shrink-0" />
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">{grp.title}</h2>
                 </div>
-                <span className="text-xs text-slate-500">
+                <span className="text-[11px] sm:text-xs text-slate-500">
                   {grp.rows.length} Tim · Menang {state.settings.pointsWin} · Seri{' '}
                   {state.settings.pointsDraw} · Kalah {state.settings.pointsLoss}
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto -mx-3.5 sm:mx-0 px-3.5 sm:px-0">
                 <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 text-xs">
-                      <th className="py-2.5 pr-2 w-8">#</th>
-                      <th className="py-2.5 px-2">Tim Sekolah</th>
-                      <th className="py-2.5 px-2 text-center">Main</th>
-                      <th className="py-2.5 px-2 text-center">M</th>
-                      <th className="py-2.5 px-2 text-center">S</th>
-                      <th className="py-2.5 px-2 text-center">K</th>
-                      <th className="py-2.5 px-2 text-center">GM</th>
-                      <th className="py-2.5 px-2 text-center">GK</th>
-                      <th className="py-2.5 px-2 text-center">SG</th>
-                      <th className="py-2.5 px-2 text-center font-bold text-slate-800">Poin</th>
-                      <th className="py-2.5 pl-2 text-right hidden sm:table-cell">5 Laga</th>
+                    <tr className="border-b border-slate-200 text-slate-500 text-[11px] sm:text-xs">
+                      <th className="py-2 sm:py-2.5 pr-1.5 sm:pr-2 w-6 sm:w-8">#</th>
+                      <th className="py-2 sm:py-2.5 px-1.5 sm:px-2">Tim Sekolah</th>
+                      <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center">MN</th>
+                      <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center">M</th>
+                      <th className="py-2 sm:py-2.5 px-2 text-center hidden sm:table-cell">S</th>
+                      <th className="py-2 sm:py-2.5 px-2 text-center hidden sm:table-cell">K</th>
+                      <th className="py-2 sm:py-2.5 px-2 text-center hidden sm:table-cell">GM</th>
+                      <th className="py-2 sm:py-2.5 px-2 text-center hidden sm:table-cell">GK</th>
+                      <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center">SG</th>
+                      <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-center font-bold text-slate-800">Poin</th>
+                      <th className="py-2 sm:py-2.5 pl-2 text-right hidden md:table-cell">5 Laga</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -196,47 +196,47 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                           key={row.teamId}
                           className={idx === 0 ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'}
                         >
-                          <td className="py-3 pr-2 font-mono font-bold text-slate-500 tabular-nums">
+                          <td className="py-2.5 sm:py-3 pr-1.5 sm:pr-2 font-mono font-bold text-slate-500 tabular-nums">
                             {idx + 1}
                           </td>
-                          <td className="py-3 px-2">
-                            <div className="flex items-center gap-2.5">
-                              {team && <TeamLogo team={team} size="sm" />}
+                          <td className="py-2.5 sm:py-3 px-1.5 sm:px-2">
+                            <div className="flex items-center gap-2 sm:gap-2.5">
+                              {team && <TeamLogo team={team} size="sm" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />}
                               <div className="min-w-0">
-                                <p className="font-semibold text-slate-900 truncate">
+                                <p className="font-semibold text-slate-900 truncate max-w-[125px] sm:max-w-none">
                                   {row.teamName}
                                 </p>
-                                <p className="text-[11px] font-mono text-slate-500">
+                                <p className="text-[10px] sm:text-[11px] font-mono text-slate-500">
                                   {row.shortName}
                                 </p>
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums">
+                          <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-center font-mono tabular-nums">
                             {row.played}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums text-emerald-700">
+                          <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-center font-mono tabular-nums text-emerald-700">
                             {row.won}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums text-slate-600">
+                          <td className="py-2.5 sm:py-3 px-2 text-center font-mono tabular-nums text-slate-600 hidden sm:table-cell">
                             {row.drawn}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums text-red-600">
+                          <td className="py-2.5 sm:py-3 px-2 text-center font-mono tabular-nums text-red-600 hidden sm:table-cell">
                             {row.lost}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums">
+                          <td className="py-2.5 sm:py-3 px-2 text-center font-mono tabular-nums hidden sm:table-cell">
                             {row.goalsFor}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums">
+                          <td className="py-2.5 sm:py-3 px-2 text-center font-mono tabular-nums hidden sm:table-cell">
                             {row.goalsAgainst}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono tabular-nums font-semibold">
+                          <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-center font-mono tabular-nums font-semibold">
                             {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
                           </td>
-                          <td className="py-3 px-2 text-center font-mono font-extrabold text-slate-900 tabular-nums">
+                          <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-center font-mono font-extrabold text-slate-900 tabular-nums">
                             {row.points}
                           </td>
-                          <td className="py-3 pl-2 text-right hidden sm:table-cell">
+                          <td className="py-2.5 sm:py-3 pl-2 text-right hidden md:table-cell">
                             <div className="inline-flex items-center gap-1">
                               {row.form.length === 0 ? (
                                 <span className="text-xs text-slate-400">-</span>
@@ -271,15 +271,15 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
 
       {/* Live Score Notice + Upcoming Next Matches when Live tab active & no live match */}
       {stageFilter === 'live' && (
-        <section className="space-y-4 no-print">
-          <div className="bg-slate-900 text-white rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4">
+        <section className="space-y-3 sm:space-y-4 no-print">
+          <div className="bg-slate-900 text-white rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-500/20 border border-red-400/30 flex items-center justify-center shrink-0">
-                <Radio className="w-5 h-5 text-red-400" />
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-red-500/20 border border-red-400/30 flex items-center justify-center shrink-0">
+                <Radio className="w-4 h-4 sm:w-5 sm:h-5 text-red-400" />
               </div>
               <div>
-                <h2 className="font-display text-lg font-bold">Live Score Pertandingan</h2>
-                <p className="text-xs text-slate-300">
+                <h2 className="font-display text-base sm:text-lg font-bold">Live Score Pertandingan</h2>
+                <p className="text-[11px] sm:text-xs text-slate-300">
                   {liveMatches.length > 0
                     ? `${liveMatches.length} pertandingan sedang berlangsung secara langsung sekarang`
                     : 'Belum ada pertandingan yang sedang live saat ini'}
@@ -292,7 +292,7 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
           </div>
 
           {liveMatches.length === 0 && upcomingMatches.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3">
               <div className="flex items-center gap-2 text-slate-800">
                 <Clock className="w-4 h-4 text-indigo-600" />
                 <h3 className="font-display font-bold text-sm">Jadwal Pertandingan Berikutnya</h3>
@@ -305,7 +305,7 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                   return (
                     <div
                       key={m.id}
-                      className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 space-y-2"
+                      className="border border-slate-200 rounded-xl p-3 sm:p-3.5 bg-slate-50/70 space-y-2"
                     >
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span className="font-semibold text-slate-700">{m.roundLabel}</span>
@@ -335,16 +335,16 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
 
       {/* Riwayat Hasil Header when Results tab active */}
       {stageFilter === 'results' && (
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3 no-print">
+        <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 flex flex-wrap items-center justify-between gap-3 no-print">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-5 h-5 text-emerald-700" />
             </div>
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 Riwayat Hasil Pertandingan
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11px] sm:text-xs text-slate-500">
                 Rekap skor akhir, pencetak gol, kartu, dan susunan pemain seluruh laga yang telah selesai
               </p>
             </div>
@@ -357,8 +357,8 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
 
       {/* Knockout Bracket Visual */}
       {!hideKnockout && (semifinals.length > 0 || finals.length > 0) && stageFilter !== 'standings' && stageFilter !== 'live' && stageFilter !== 'results' && (
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 no-print">
-          <h2 className="font-display text-lg font-bold text-slate-900 mb-4">Bagan Fase Gugur (Knockout)</h2>
+        <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 no-print">
+          <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 mb-3 sm:mb-4">Bagan Fase Gugur (Knockout)</h2>
           <div className="grid md:grid-cols-2 gap-6 items-center">
             <div className="space-y-4">
               {semifinals.map((m) => {
@@ -423,13 +423,13 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
       {/* Match Cards Grid (hidden when Tabel Klasemen tab is active) */}
       {stageFilter !== 'standings' && (
         filteredMatches.length === 0 && stageFilter !== 'live' ? (
-          <section className="bg-white border border-dashed border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500 no-print">
+          <section className="bg-white border border-dashed border-slate-200 rounded-xl sm:rounded-2xl p-6 sm:p-8 text-center text-sm text-slate-500 no-print">
             {stageFilter === 'results'
               ? 'Belum ada pertandingan yang berstatus selesai saat ini.'
               : 'Belum ada jadwal pertandingan yang tersedia.'}
           </section>
         ) : (
-          <section className="grid md:grid-cols-2 gap-4 no-print">
+          <section className="grid md:grid-cols-2 gap-3 sm:gap-4 no-print">
             {filteredMatches.map((m) => {
           const home = teamMap.get(m.homeTeamId);
           const away = teamMap.get(m.awayTeamId);
@@ -439,31 +439,31 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
           const cards = m.events.filter((e) => e.type === 'yellow_card' || e.type === 'red_card');
 
           return (
-            <div key={m.id} className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
+            <div key={m.id} className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between text-xs text-slate-500 pb-3 border-b border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500 pb-2.5 sm:pb-3 border-b border-slate-100">
                   <span className="font-semibold text-slate-700">{m.roundLabel}</span>
                   <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                    <Calendar className="w-3.5 h-3.5" /> {m.date} · {m.time}–
+                    <Calendar className="w-3.5 h-3.5 shrink-0" /> {m.date} · {m.time}–
                     {m.endTime || computeMatchEndTime(m.time, halfMins, htMins)} WIB
                   </span>
                 </div>
 
-                <div className="py-5 grid grid-cols-3 items-center gap-2 text-center">
-                  <div className="flex flex-col items-center gap-1.5">
-                    <JerseySvg jersey={home.jerseys[m.homeJerseyChoice]} size="md" />
-                    <p className="font-display font-bold text-sm text-slate-900 leading-tight">{home.name}</p>
-                    <p className="text-[11px] text-slate-500">
+                <div className="py-3.5 sm:py-5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
+                  <div className="flex flex-col items-center gap-1.5 min-w-0">
+                    <JerseySvg jersey={home.jerseys[m.homeJerseyChoice]} size="md" className="w-10 h-10 sm:w-12 sm:h-12" />
+                    <p className="font-display font-bold text-xs sm:text-sm text-slate-900 leading-tight line-clamp-2">{home.name}</p>
+                    <p className="text-[10px] sm:text-[11px] text-slate-500">
                       Jersey {m.homeJerseyChoice === 'home' ? 'Home' : 'Away'}
                     </p>
                   </div>
 
-                  <div>
-                    <div className="font-mono text-3xl font-bold text-slate-900 tabular-nums">
+                  <div className="px-1">
+                    <div className="font-mono text-xl sm:text-3xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
                       {m.status === 'scheduled' ? 'VS' : `${m.homeScore} : ${m.awayScore}`}
                     </div>
                     <p
-                      className={`mt-1 text-[11px] font-semibold ${
+                      className={`mt-1 text-[10px] sm:text-[11px] font-semibold whitespace-nowrap ${
                         m.status === 'live'
                           ? 'text-red-600'
                           : m.status === 'finished'
@@ -471,21 +471,21 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                           : 'text-indigo-600'
                       }`}
                     >
-                      {m.status === 'live' ? 'SEDANG BERLANGSUNG' : m.status === 'finished' ? 'SELESAI' : 'AKAN DATANG'}
+                      {m.status === 'live' ? 'LIVE' : m.status === 'finished' ? 'SELESAI' : 'AKAN DATANG'}
                     </p>
                   </div>
 
-                  <div className="flex flex-col items-center gap-1.5">
-                    <JerseySvg jersey={away.jerseys[m.awayJerseyChoice]} size="md" />
-                    <p className="font-display font-bold text-sm text-slate-900 leading-tight">{away.name}</p>
-                    <p className="text-[11px] text-slate-500">
+                  <div className="flex flex-col items-center gap-1.5 min-w-0">
+                    <JerseySvg jersey={away.jerseys[m.awayJerseyChoice]} size="md" className="w-10 h-10 sm:w-12 sm:h-12" />
+                    <p className="font-display font-bold text-xs sm:text-sm text-slate-900 leading-tight line-clamp-2">{away.name}</p>
+                    <p className="text-[10px] sm:text-[11px] text-slate-500">
                       Jersey {m.awayJerseyChoice === 'home' ? 'Home' : 'Away'}
                     </p>
                   </div>
                 </div>
 
                 {(goals.length > 0 || cards.length > 0) && (
-                  <div className="pt-3 border-t border-slate-100 text-xs text-slate-600 space-y-1">
+                  <div className="pt-2.5 sm:pt-3 border-t border-slate-100 text-[11px] sm:text-xs text-slate-600 space-y-1">
                     {goals.map((g) => (
                       <p key={g.id}>
                         <span className="font-mono font-semibold text-slate-900">{g.minute}'</span> · Gol{' '}
@@ -504,9 +504,9 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                 )}
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   DSP: {m.homeLineup.starters.length + m.homeLineup.subs.length} vs {m.awayLineup.starters.length + m.awayLineup.subs.length} pemain
                 </span>
                 <button
@@ -531,21 +531,21 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
           onClick={() => setPrintMatch(null)}
         >
           <div
-            className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-5 md:p-8 print:max-h-none print:overflow-visible print:rounded-none print:p-0"
+            className="bg-white rounded-xl sm:rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-3.5 sm:p-5 md:p-8 print:max-h-none print:overflow-visible print:rounded-none print:p-0"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 mb-6 no-print">
-              <div>
-                <h3 className="font-display text-lg font-bold text-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 sm:pb-4 border-b border-slate-200 mb-4 sm:mb-6 no-print">
+              <div className="min-w-0">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   Daftar Susunan Pemain (DSP) — Format Cetak A4
                 </h3>
-                <p className="text-xs text-slate-500">Siap dicetak untuk meja pengawas pertandingan dan wasit CFL 2026</p>
+                <p className="text-[11px] sm:text-xs text-slate-500">Siap dicetak untuk meja pengawas pertandingan dan wasit CFL 2026</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" /> Cetak Kertas A4
                 </button>
@@ -560,24 +560,24 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
             </div>
 
             {/* A4 Lineup Sheet */}
-            <div className="a4-lineup-page border border-slate-300 print:border-0 p-6 space-y-5 text-slate-900">
-              <div className="border-b-2 border-slate-900 pb-3 flex items-center justify-between">
+            <div className="a4-lineup-page border border-slate-300 print:border-0 p-3.5 sm:p-6 print:p-0 space-y-4 sm:space-y-5 text-slate-900">
+              <div className="border-b-2 border-slate-900 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:flex-row">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700">
                     {state.settings.name}
                   </p>
-                  <h2 className="font-display text-2xl font-extrabold">DAFTAR SUSUNAN PEMAIN (LINEUP SHEET)</h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <h2 className="font-display text-lg sm:text-2xl font-extrabold">DAFTAR SUSUNAN PEMAIN (LINEUP SHEET)</h2>
+                  <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5">
                     {printMatch.roundLabel} · {printMatch.date} Pukul {printMatch.time} WIB · {printMatch.venue}
                   </p>
                 </div>
-                <div className="text-right font-mono text-xs">
+                <div className="sm:text-right font-mono text-[11px] sm:text-xs print:text-right">
                   <p className="font-bold">ID LAGA: {printMatch.id.toUpperCase()}</p>
                   <p>FORMAT: A4 OFFICIAL</p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 print:grid-cols-2 gap-4 sm:gap-6">
                 {(['home', 'away'] as const).map((side) => {
                   const team = teamMap.get(side === 'home' ? printMatch.homeTeamId : printMatch.awayTeamId);
                   const lineup = side === 'home' ? printMatch.homeLineup : printMatch.awayLineup;
@@ -655,7 +655,7 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                 })}
               </div>
 
-              <div className="grid grid-cols-3 gap-6 pt-8 text-center text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-4 sm:gap-6 pt-4 sm:pt-8 text-center text-xs">
                 <div>
                   <p className="font-semibold">Ofisial Tim Home</p>
                   <div className="h-14 border-b border-slate-400" />

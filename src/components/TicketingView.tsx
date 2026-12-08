@@ -722,12 +722,12 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   // Public view if ticketing disabled
   if (!state.settings.ticketingEnabled && !isStaff) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-12 text-center max-w-xl mx-auto my-8 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-5 sm:p-8 md:p-12 text-center max-w-xl mx-auto my-4 sm:my-8 space-y-4">
         <TicketIcon className="w-10 h-10 text-slate-400 mx-auto" />
-        <h2 className="font-display text-2xl font-bold text-slate-900">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">
           Halaman Penjualan Tiket Sedang Ditutup
         </h2>
-        <p className="text-sm text-slate-600">
+        <p className="text-xs sm:text-sm text-slate-600">
           Panitia Ciamis Futsal League sedang menonaktifkan penjualan tiket untuk sementara waktu. Silakan hubungi petugas loket atau masuk sebagai Petugas Tiketing / Admin.
         </p>
         <button
@@ -744,32 +744,32 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   // Public storefront & online ticket purchase when ticketing is ON
   if (!isStaff) {
     return (
-      <div className="space-y-6 pb-8">
+      <div className="space-y-4 sm:space-y-6 pb-4 sm:pb-8">
         {/* Top Hero Banner */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-7 flex flex-wrap items-center justify-between gap-5">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-xs font-semibold text-emerald-700">
+        <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-4 sm:p-5 md:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5">
+          <div className="space-y-1.5 sm:space-y-2 max-w-2xl">
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">
               Loket Online Resmi · {state.settings.venue}
             </p>
-            <h1 className="font-display text-2xl md:text-3xl font-bold text-slate-900">
+            <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold text-slate-900">
               Beli Tiket Online Pertandingan {state.settings.name}
             </h1>
-            <p className="text-sm text-slate-600 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               Pilih pertandingan dan kategori tiket yang tersedia di bawah ini. Setelah konfirmasi pembelian, Anda langsung mendapatkan <strong>E-Tiket QR Code</strong> yang siap dipindai di pintu masuk arena.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="border border-emerald-200 bg-emerald-50/70 rounded-xl px-4 py-2.5 text-center">
-              <p className="text-[11px] font-medium text-emerald-800">Tiket Tersedia</p>
-              <p className="font-mono text-xl font-bold text-emerald-800 tabular-nums">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 sm:gap-3 w-full lg:w-auto shrink-0">
+            <div className="border border-emerald-200 bg-emerald-50/70 rounded-xl px-3.5 sm:px-4 py-2 sm:py-2.5 text-center">
+              <p className="text-[10px] sm:text-[11px] font-medium text-emerald-800">Tiket Tersedia</p>
+              <p className="font-mono text-lg sm:text-xl font-bold text-emerald-800 tabular-nums">
                 {stats.available}
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenLogin}
-              className="px-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-3.5 sm:px-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Lock className="w-3.5 h-3.5 text-emerald-700" />
               Portal Petugas / Admin
@@ -778,19 +778,19 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         </section>
 
         {/* Public Ticket Catalog (All Generated Ticket Packages) */}
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
             <div>
-              <h2 className="font-display text-xl font-bold text-slate-900">
+              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
                 Daftar Tiket Tersedia
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">
                 Menampilkan seluruh kategori tiket yang telah diterbitkan panitia — dapat dibeli langsung secara online
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[210px]">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+              <div className="relative w-full sm:w-56 min-w-0">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   value={publicSearch}
@@ -799,7 +799,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                   className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs"
                 />
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer px-3 py-2 rounded-lg border border-slate-200 bg-slate-50">
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 shrink-0">
                 <input
                   type="checkbox"
                   checked={publicOnlyAvailable}
@@ -1205,16 +1205,16 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       : Math.max(1, Number(genQty) || 0);
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-4 sm:space-y-6 pb-4 sm:pb-8">
       {/* Header & Tabs */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-wrap items-center justify-between gap-4 no-print">
-        <div>
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 no-print">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold text-emerald-700">
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">
               Portal Tiketing Resmi · {session?.label}
             </p>
             <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+              className={`px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold ${
                 state.settings.ticketingEnabled
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -1223,17 +1223,17 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
               {state.settings.ticketingEnabled ? 'Publik: Tampil' : 'Publik: Disembunyikan'}
             </span>
           </div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 mt-0.5">
+          <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900 mt-0.5 leading-snug">
             Penjualan, Scan QR Kamera & Cetak Tiket A4 (20/Halaman)
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto">
           <button
             type="button"
             disabled={togglingVisibility}
             onClick={() => void handleTogglePublicVisibility()}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap border transition-colors ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap border transition-colors ${
               state.settings.ticketingEnabled
                 ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900'
                 : 'border-emerald-300 bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -1250,11 +1250,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             )}
           </button>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setTab('sales')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+              className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center ${
                 tab === 'sales' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
@@ -1263,11 +1263,11 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             <button
               type="button"
               onClick={() => setTab('print_a4')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+              className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center ${
                 tab === 'print_a4' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
-              Desain & Cetak A4 (20 Tiket)
+              Desain & Cetak A4 (20)
             </button>
           </div>
         </div>
@@ -1294,32 +1294,32 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
 
       {/* TAB 1: SALES & QR SCANNER */}
       {tab === 'sales' && (
-        <div className="space-y-6 no-print">
+        <div className="space-y-4 sm:space-y-6 no-print">
           {/* KPIs */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs text-slate-500">Tiket Tersedia</p>
-              <p className="font-mono text-2xl font-bold text-slate-900 mt-1">{stats.available}</p>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-slate-500">Tiket Tersedia</p>
+              <p className="font-mono text-lg sm:text-2xl font-bold text-slate-900 mt-0.5 sm:mt-1 tabular-nums">{stats.available}</p>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs text-slate-500">Tiket Terjual</p>
-              <p className="font-mono text-2xl font-bold text-indigo-700 mt-1">{stats.sold}</p>
+            <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-slate-500">Tiket Terjual</p>
+              <p className="font-mono text-lg sm:text-2xl font-bold text-indigo-700 mt-0.5 sm:mt-1 tabular-nums">{stats.sold}</p>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs text-slate-500">Sudah Check-In</p>
-              <p className="font-mono text-2xl font-bold text-emerald-700 mt-1">{stats.checkedIn}</p>
+            <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-slate-500">Sudah Check-In</p>
+              <p className="font-mono text-lg sm:text-2xl font-bold text-emerald-700 mt-0.5 sm:mt-1 tabular-nums">{stats.checkedIn}</p>
             </div>
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <p className="text-xs text-slate-500">Total Rekap Penjualan</p>
-              <p className="font-mono text-xl font-bold text-slate-900 mt-1">
+            <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs text-slate-500">Total Rekap Penjualan</p>
+              <p className="font-mono text-base sm:text-xl font-bold text-slate-900 mt-0.5 sm:mt-1 tabular-nums truncate">
                 {formatRupiah(stats.revenue)}
               </p>
             </div>
           </div>
 
-          <div className="grid lg:grid-cols-12 gap-6 items-start">
+          <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
             {/* QR Code Scanner / Check-In & Batch Generator */}
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <QrCode className="w-5 h-5 text-emerald-700" />
@@ -1484,9 +1484,9 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             </div>
 
             {/* Ticket Inventory Table */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[200px]">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="relative w-full sm:flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     value={searchQuery}
@@ -1498,7 +1498,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | Ticket['status'])}
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"
+                  className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"
                 >
                   <option value="all">Semua Status ({state.tickets.length})</option>
                   <option value="available">Tersedia ({stats.available})</option>
@@ -1695,14 +1695,14 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
 
       {/* TAB 2: A4 TICKET PRINT STUDIO (STANDARD 20/HAL & WRISTBAND 10/HAL) */}
       {tab === 'print_a4' && (
-        <div className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-5 no-print">
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5 no-print">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-slate-100 pb-3.5 sm:pb-4">
+              <div className="min-w-0">
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   Studio Desain & Cetak Massal Tiket QR A4 ({ticketShape === 'wristband' ? '10 Gelang' : '20 Tiket'} per Halaman)
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-[11px] sm:text-xs text-slate-500">
                   {ticketShape === 'wristband'
                     ? 'Mode Gelang Wristband: 10 strip gelang per lembar A4 lengkap dengan area perekat ujung & QR Code jernih'
                     : 'Mode Tiket Standar: Grid presisi 4 kolom × 5 baris = 20 tiket per lembar A4 lengkap dengan garis potong & QR Code besar'}
@@ -1712,7 +1712,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                 type="button"
                 onClick={() => void handleDownloadA4Pdf()}
                 disabled={pagesToRender.length === 0 || isExportingPdf}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-50 shrink-0"
               >
                 <Download className="w-4 h-4" />
                 {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}

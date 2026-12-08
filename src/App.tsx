@@ -58,6 +58,8 @@ export default function App() {
   const currentStateUpdatedAtRef = useRef<string>('');
   const hasLocalMutationsRef = useRef(false);
   const didInitialFetchRef = useRef(false);
+  const hasStateRef = useRef(false);
+  hasStateRef.current = Boolean(state);
 
   const isVerifiedAdmin = Boolean(
     authReady &&
@@ -188,7 +190,7 @@ export default function App() {
       } catch {
         // ignore and fall through to error check
       }
-      if (!state && prevErr) {
+      if (!hasStateRef.current && prevErr) {
         setLoadError(prevErr instanceof Error ? prevErr.message : 'Koneksi server terganggu.');
       }
     };
@@ -238,14 +240,17 @@ export default function App() {
         await loadFromFirestoreFallback(err);
         return;
       }
-      if (!state) {
+      if (!hasStateRef.current) {
         setLoadError(err instanceof Error ? err.message : 'Koneksi server terganggu.');
       }
     }
-  }, [token, isVerifiedAdmin, session?.role, state]);
+  }, [token, isVerifiedAdmin, session?.role]);
+
+  const fetchStateRef = useRef(fetchState);
+  fetchStateRef.current = fetchState;
 
   useEffect(() => {
-    fetchState();
+    void fetchState();
   }, [fetchState]);
 
   // Load persisted Cloud Firestore state & subscribe for cross-device live sync
@@ -378,16 +383,29 @@ export default function App() {
   // Real-time SSE sync within same server instance
   useEffect(() => {
     if (isCloudDirectToken(token)) return;
+    let isFirstEvent = true;
     const evtSource = new EventSource('/api/stream');
     evtSource.addEventListener('state', (event) => {
+      const firstFrame = isFirstEvent;
+      isFirstEvent = false;
       try {
         const nextState = JSON.parse((event as MessageEvent).data) as PublicTournamentState;
         if (nextState && Array.isArray(nextState.teams)) {
+          if (firstFrame && token) {
+            return;
+          }
+          if (
+            hasStateRef.current &&
+            nextState.updatedAt &&
+            nextState.updatedAt === currentStateUpdatedAtRef.current
+          ) {
+            return;
+          }
           currentStateUpdatedAtRef.current = nextState.updatedAt;
           setState(nextState);
           // If privileged session, re-fetch unmasked ticket view cleanly & sync Admin cloud
           if (token) {
-            fetchState();
+            void fetchStateRef.current();
           }
         }
       } catch {
@@ -397,7 +415,7 @@ export default function App() {
     return () => {
       evtSource.close();
     };
-  }, [token, fetchState]);
+  }, [token]);
 
   const handleManualSyncToCloud = useCallback(async () => {
     if (!token || !isVerifiedAdmin) {
@@ -617,7 +635,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-20 md:pb-0">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-16 md:pb-0">
       {/* Desktop Top Bar (3-zone strict contract) */}
       <header className="hidden md:flex sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 lg:px-10 h-16 items-center justify-between gap-8 no-print">
         <button
@@ -695,11 +713,11 @@ export default function App() {
       </header>
 
       {/* Mobile Compact Top Bar */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 h-13 flex items-center justify-between gap-3 no-print">
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3.5 h-12 flex items-center justify-between gap-2.5 no-print">
         <button
           type="button"
           onClick={() => setActiveTab('home')}
-          className="flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer min-w-0"
+          className="flex items-center gap-2 whitespace-nowrap cursor-pointer min-w-0"
         >
           {(branding?.headerShowLogo ?? true) && (
             branding?.headerLogoUrl ? (
@@ -717,7 +735,7 @@ export default function App() {
               </span>
             )
           )}
-          <span className="font-display text-base font-extrabold tracking-tight text-slate-900 truncate max-w-[180px]">
+          <span className="font-display text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate max-w-[175px]">
             {headerDisplayTitle}
           </span>
         </button>
@@ -725,7 +743,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleLogout}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             Keluar ({session.role.toUpperCase()})
           </button>
@@ -743,7 +761,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 lg:px-8 pt-6 print:p-0 print:max-w-none">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 pt-3.5 sm:pt-5 md:pt-6 print:p-0 print:max-w-none">
         {activeTab === 'home' && <PublicHub state={state} onNavigate={setActiveTab} />}
         {activeTab === 'schedule' && <ScheduleAndLineupView state={state} />}
         {activeTab === 'gallery' && <GalleryView state={state} />}
@@ -766,13 +784,13 @@ export default function App() {
           />
         )}
         {activeTab === 'portal' && showPortalNav && (
-          <div className="space-y-4">
+          <div className="space-y-3.5 sm:space-y-4">
             {session?.role === 'admin' && (
-              <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-2 w-fit no-print">
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-white border border-slate-200 rounded-xl p-1.5 sm:p-2 w-full sm:w-fit no-print">
                 <button
                   type="button"
                   onClick={() => setPortalSubMode('admin')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
                     portalSubMode === 'admin' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -781,7 +799,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setPortalSubMode('team')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
                     portalSubMode === 'team' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -820,7 +838,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white mt-12 py-6 px-4 md:px-6 lg:px-10 no-print">
+      <footer className="border-t border-slate-200 bg-white mt-8 sm:mt-12 py-5 sm:py-6 px-3.5 sm:px-4 md:px-6 lg:px-10 no-print">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs text-slate-500">
           <div className="flex items-center gap-3">
             {(branding?.footerShowLogo ?? true) && (branding?.footerLogoUrl || branding?.headerLogoUrl) && (
@@ -875,7 +893,7 @@ export default function App() {
         return (
           <nav
             aria-label="Navigasi Utama Mobile"
-            className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid items-center h-16 pb-safe no-print"
+            className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 grid items-center h-14 pb-safe no-print"
             style={{ gridTemplateColumns: `repeat(${mobileNavItems.length}, minmax(0, 1fr))` }}
           >
             {mobileNavItems.map(({ id, label, Icon }) => {
@@ -885,12 +903,14 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => setActiveTab(id)}
-                  className={`min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                  className={`min-h-[44px] w-full px-0.5 flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
                     active ? 'text-emerald-700' : 'text-slate-500'
                   }`}
                 >
-                  <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.8} />
-                  <span className="text-[10px] font-semibold tracking-tight leading-none">{label}</span>
+                  <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.4 : 1.8} />
+                  <span className="text-[10px] font-semibold tracking-tight leading-none truncate max-w-full">
+                    {label}
+                  </span>
                 </button>
               );
             })}

@@ -165,20 +165,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-5"
+        className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl max-w-md w-full p-4 sm:p-6 space-y-4 sm:space-y-5 max-h-[92dvh] overflow-y-auto my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+        <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
               {mode === 'claim_admin' ? <ShieldCheck className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
             </div>
-            <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-tight">
                 {mode === 'claim_admin' ? 'Aktivasi Kode Admin Pertama Kali' : 'Masuk Portal CFL 2026'}
               </h2>
               <p className="text-xs text-slate-500">
@@ -191,7 +191,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

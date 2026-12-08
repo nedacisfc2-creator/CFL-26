@@ -255,10 +255,10 @@ function applyCloudPublicState(cloudState: PublicTournamentState): void {
   db.state = {
     settings: {
       ...db.state.settings,
-      ...cloudState.settings,
+      ...(cloudState.settings ?? {}),
       branding: {
         ...DEFAULT_APP_BRANDING,
-        ...(cloudState.settings.branding ?? {}),
+        ...(cloudState.settings?.branding ?? {}),
       },
     },
     teams: Array.isArray(cloudState.teams) ? cloudState.teams : db.state.teams,
@@ -282,12 +282,16 @@ function applyCloudPublicState(cloudState: PublicTournamentState): void {
 }
 
 async function hydrateFromPublicFirestoreOnBoot(): Promise<void> {
-  const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
-  if (!cloudState) return;
-  const cloudMs = Date.parse(cloudState.updatedAt) || 0;
-  const localMs = Date.parse(db.state.updatedAt) || 0;
-  if (!db.hasLocalMutations || cloudMs > localMs) {
-    applyCloudPublicState(cloudState);
+  try {
+    const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
+    if (!cloudState) return;
+    const cloudMs = Date.parse(cloudState.updatedAt) || 0;
+    const localMs = Date.parse(db.state.updatedAt) || 0;
+    if (!db.hasLocalMutations || cloudMs > localMs) {
+      applyCloudPublicState(cloudState);
+    }
+  } catch (err) {
+    console.error('Boot cloud hydration warning:', err);
   }
 }
 

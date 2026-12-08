@@ -526,16 +526,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   if (!isAdmin) {
     return (
-      <div className="bg-white border border-slate-200 rounded-2xl p-8 md:p-12 text-center max-w-xl mx-auto my-8 space-y-4">
-        <Lock className="w-10 h-10 text-slate-800 mx-auto" />
-        <h2 className="font-display text-2xl font-bold text-slate-900">Panel Kontrol Penuh Admin Turnamen</h2>
-        <p className="text-sm text-slate-600 leading-relaxed">
+      <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-5 sm:p-8 md:p-12 text-center max-w-xl mx-auto my-4 sm:my-8 space-y-4">
+        <Lock className="w-9 h-9 sm:w-10 sm:h-10 text-slate-800 mx-auto" />
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900">Panel Kontrol Penuh Admin Turnamen</h2>
+        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
           Masuk menggunakan kode akses Admin CFL untuk mengelola format turnamen, jadwal, skor, akun tim & tiketing, mengaktifkan/menonaktifkan penjualan tiket, serta membuat banner/flyer media sosial AI.
         </p>
         <button
           type="button"
           onClick={onOpenLogin}
-          className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
+          className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold cursor-pointer"
         >
           Masuk Panel Admin
         </button>
@@ -1691,15 +1691,15 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-4 sm:space-y-6 pb-6 sm:pb-8">
       {/* Admin Header */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
+      <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="min-w-0">
             <p className="text-xs font-semibold text-emerald-700">Admin Full Control Panel</p>
-            <h1 className="font-display text-2xl font-bold text-slate-900">Kendali Turnamen Ciamis Futsal League</h1>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 leading-tight">Kendali Turnamen Ciamis Futsal League</h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {cloudConnected ? (
               onSyncToCloud && (
                 <button
@@ -1712,7 +1712,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyinkronkan ke Cloud.');
                     });
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 text-xs font-semibold cursor-pointer transition-colors"
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
                   {cloudSyncing ? 'Menyimpan...' : 'Simpan Database ke Cloud'}
@@ -1733,7 +1733,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                       }
                     });
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <Cloud className="w-3.5 h-3.5 text-emerald-600" />
                   {cloudSyncing ? 'Menghubungkan...' : 'Hubungkan Google Cloud DB'}
@@ -1742,7 +1742,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-fit">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-fit">
           {(
             [
               { id: 'settings', label: 'Turnamen & Awards' },
@@ -1757,7 +1757,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
@@ -1768,23 +1768,23 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       </section>
 
       {feedback && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+        <div className="p-3 sm:p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
           {feedback}
         </div>
       )}
       {errorMsg && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
+        <div className="p-3 sm:p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800">
           {errorMsg}
         </div>
       )}
 
       {/* TAB 1: SETTINGS, TICKETING TOGGLE & AWARDS */}
       {tab === 'settings' && (
-        <form onSubmit={handleSaveSettings} className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+        <form onSubmit={handleSaveSettings} className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <Settings className="w-5 h-5 text-emerald-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Identitas, Format & Status Tiket</h2>
+              <Settings className="w-5 h-5 text-emerald-700 shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Identitas, Format & Status Tiket</h2>
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4 text-xs">
@@ -1837,7 +1837,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                       ? 'Sistem Pertemuan Liga'
                       : 'Sistem Pertemuan Fase Grup'}
                   </label>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
                       type="button"
                       onClick={() => setTGroupLegMode('single')}
@@ -1967,7 +1967,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
 
             {/* Ticketing ON/OFF Toggle */}
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-4">
+            <div className="p-3.5 sm:p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
               <div>
                 <p className="font-display font-bold text-sm text-slate-900">Status Halaman Penjualan Tiket</p>
                 <p className="text-xs text-slate-500">
@@ -1977,7 +1977,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTTicketing((v) => !v)}
-                className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                className={`w-full sm:w-auto shrink-0 px-4 py-2 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                   tTicketing ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-800'
                 }`}
               >
@@ -1987,17 +1987,17 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer"
+              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold cursor-pointer"
             >
               Simpan Pengaturan Turnamen
             </button>
           </div>
 
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-amber-600" />
-                <h2 className="font-display text-lg font-bold text-slate-900">Penghargaan & Best 5 Futsal</h2>
+                <Trophy className="w-5 h-5 text-amber-600 shrink-0" />
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Penghargaan & Best 5 Futsal</h2>
               </div>
               <button
                 type="button"
@@ -2122,14 +2122,14 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
       {/* TAB 1B: APP BRANDING, HEADER, FOOTER & LOGO SETTINGS */}
       {tab === 'branding' && (
-        <form onSubmit={handleSaveBranding} className="space-y-6">
+        <form onSubmit={handleSaveBranding} className="space-y-4 sm:space-y-6">
           {/* Live Header & Footer Preview */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Layout className="w-5 h-5 text-emerald-700" />
+                <Layout className="w-5 h-5 text-emerald-700 shrink-0" />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                     Pratinjau Header & Footer Aplikasi
                   </h2>
                   <p className="text-xs text-slate-500">
@@ -2234,12 +2234,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-6 items-start">
+          <div className="grid lg:grid-cols-2 gap-4 sm:gap-6 items-start">
             {/* Card 1: Identitas Aplikasi, Header & Logo */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4 text-xs">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 text-xs">
               <div className="flex items-center gap-2">
-                <Palette className="w-5 h-5 text-emerald-700" />
-                <h3 className="font-display text-lg font-bold text-slate-900">
+                <Palette className="w-5 h-5 text-emerald-700 shrink-0" />
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   Identitas Aplikasi, Header & Logo
                 </h3>
               </div>
@@ -2379,10 +2379,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
 
             {/* Card 2: Footer, Kontak Panitia & Banner Beranda */}
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 space-y-4 text-xs">
+            <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 text-xs">
               <div className="flex items-center gap-2">
-                <ImageIcon className="w-5 h-5 text-indigo-600" />
-                <h3 className="font-display text-lg font-bold text-slate-900">
+                <ImageIcon className="w-5 h-5 text-indigo-600 shrink-0" />
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   Footer, Kontak & Banner Beranda
                 </h3>
               </div>
@@ -2550,7 +2550,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <button
               type="submit"
               disabled={brandingSaving}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
             >
               {brandingSaving ? 'Menyimpan...' : 'Simpan Pengaturan Aplikasi'}
             </button>
@@ -2560,11 +2560,11 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
       {/* TAB 2: TEAMS, MATCHES & SCORE MANAGEMENT */}
       {tab === 'matches' && (
-        <div className="space-y-6">
-          <div className="grid lg:grid-cols-2 gap-6">
-            <form onSubmit={handleAddTeam} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
-              <h2 className="font-display text-lg font-bold text-slate-900">Daftarkan Tim Sekolah Baru</h2>
-              <div className="grid sm:grid-cols-2 gap-3">
+        <div className="space-y-4 sm:space-y-6">
+          <div className="grid lg:grid-cols-2 gap-4 sm:gap-6">
+            <form onSubmit={handleAddTeam} className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 text-xs">
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Daftarkan Tim Sekolah Baru</h2>
+              <div className="grid sm:grid-cols-2 gap-2.5 sm:gap-3">
                 <input
                   required
                   value={newTeamName}
@@ -2598,15 +2598,15 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Tambah Tim
               </button>
             </form>
 
-            <form onSubmit={handleAddMatch} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
+            <form onSubmit={handleAddMatch} className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold text-slate-900">Tambah Jadwal Laga Manual</h2>
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Tambah Jadwal Laga Manual</h2>
                 <span className="text-[11px] text-slate-500 font-mono">
                   Selesai otomatis: {computeMatchEndTime(mTime, tHalfDuration, tHalftime)} WIB
                 </span>
@@ -2631,7 +2631,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   className="rounded-lg border border-slate-300 px-3 py-2"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <select
                   value={mHome}
                   onChange={(e) => setMHome(e.target.value)}
@@ -2657,7 +2657,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </div>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" /> Jadwalkan Pertandingan
               </button>
@@ -2665,12 +2665,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           </div>
 
           {/* Smart Auto-Scheduler Designer */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 text-xs">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Clock className="w-5 h-5 text-indigo-600" />
+                <Clock className="w-5 h-5 text-indigo-600 shrink-0" />
                 <div>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                     Perancang Jadwal Otomatis Terstruktur
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -2681,7 +2681,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               <button
                 type="button"
                 onClick={handleAutoSchedule}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer whitespace-nowrap"
               >
                 Buat Jadwal Otomatis ({schedulePreview.totalMatches} Laga)
               </button>
@@ -2847,12 +2847,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           </div>
 
           {/* Registered Teams List (Edit & Delete) */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-700" />
+                <Users className="w-5 h-5 text-emerald-700 shrink-0" />
                 <div>
-                  <h3 className="font-display text-lg font-bold text-slate-900">
+                  <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                     Daftar Tim Terdaftar ({state.teams.length})
                   </h3>
                   <p className="text-xs text-slate-500">
@@ -2985,16 +2985,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </form>
             )}
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto -mx-1 px-1">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2 pr-3">Tim & Sekolah</th>
-                    <th className="py-2 px-2">Singkatan</th>
+                    <th className="hidden sm:table-cell py-2 px-2">Singkatan</th>
                     <th className="py-2 px-2">Grup</th>
-                    <th className="py-2 px-2">Pelatih</th>
+                    <th className="hidden md:table-cell py-2 px-2">Pelatih</th>
                     <th className="py-2 px-2 text-right">Skuad</th>
-                    <th className="py-2 px-2 text-right">Fair Play</th>
+                    <th className="hidden sm:table-cell py-2 px-2 text-right">Fair Play</th>
                     <th className="py-2 pl-2 text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -3005,25 +3005,25 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                     return (
                       <tr key={team.id} className={isEditing ? 'bg-emerald-50/40' : undefined}>
                         <td className="py-2.5 pr-3">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
                             <TeamLogo team={team} size="sm" />
                             <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate">{team.name}</p>
-                              <p className="text-[11px] text-slate-500 truncate">{team.schoolAddress}</p>
+                              <p className="font-semibold text-slate-900 truncate max-w-[130px] sm:max-w-none">{team.name}</p>
+                              <p className="text-[11px] text-slate-500 truncate max-w-[130px] sm:max-w-none">{team.schoolAddress}</p>
                             </div>
                           </div>
                         </td>
-                        <td className="py-2.5 px-2 font-mono font-bold text-slate-800 whitespace-nowrap">
+                        <td className="hidden sm:table-cell py-2.5 px-2 font-mono font-bold text-slate-800 whitespace-nowrap">
                           {team.shortName}
                         </td>
                         <td className="py-2.5 px-2 font-semibold text-emerald-700 whitespace-nowrap">
                           {team.group}
                         </td>
-                        <td className="py-2.5 px-2 text-slate-700 whitespace-nowrap">{team.coachName}</td>
+                        <td className="hidden md:table-cell py-2.5 px-2 text-slate-700 whitespace-nowrap">{team.coachName}</td>
                         <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                          {playerCountByTeam.get(team.id) ?? 0} pemain
+                          {playerCountByTeam.get(team.id) ?? 0}
                         </td>
-                        <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-slate-800 whitespace-nowrap">
+                        <td className="hidden sm:table-cell py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-slate-800 whitespace-nowrap">
                           {team.fairPlayPoints}
                         </td>
                         <td className="py-2.5 pl-2 text-right whitespace-nowrap">
@@ -3085,10 +3085,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 overflow-x-auto space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="font-display text-lg font-bold text-slate-900">
+                <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                   Kontrol Skor & Status Laga Real-Time ({state.matches.length})
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -3097,7 +3097,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {confirmMatchesAction === 'reset' ? (
-                  <div className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
+                  <div className="inline-flex flex-wrap items-center gap-1.5 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
                     <span className="font-semibold text-amber-900">Reset semua skor & statistik ke 0?</span>
                     <button
                       type="button"
@@ -3115,7 +3115,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                     </button>
                   </div>
                 ) : confirmMatchesAction === 'deleteAll' ? (
-                  <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg">
+                  <div className="inline-flex flex-wrap items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1.5 rounded-lg">
                     <span className="font-semibold text-red-900">Hapus semua {state.matches.length} jadwal?</span>
                     <button
                       type="button"
@@ -3155,88 +3155,90 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               </div>
             </div>
 
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3">Babak & Waktu</th>
-                  <th className="py-2 px-2">Pertandingan</th>
-                  <th className="py-2 px-2">Skor Home : Away</th>
-                  <th className="py-2 px-2">Status</th>
-                  <th className="py-2 pl-2 text-right">Hapus</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {state.matches.map((m) => (
-                  <tr key={m.id}>
-                    <td className="py-3 pr-3">
-                      <span className="font-semibold text-slate-900">{m.roundLabel}</span>
-                      <span className="block text-slate-500 font-mono tabular-nums">
-                        {m.date} · {m.time}–{m.endTime || computeMatchEndTime(m.time, tHalfDuration, tHalftime)} WIB
-                      </span>
-                    </td>
-                    <td className="py-3 px-2 font-semibold text-slate-800">
-                      {teamMap.get(m.homeTeamId)?.shortName} vs {teamMap.get(m.awayTeamId)?.shortName}
-                    </td>
-                    <td className="py-3 px-2">
-                      <div className="inline-flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={m.homeScore}
-                          onChange={(e) => handleQuickScore(m.id, Number(e.target.value), m.awayScore, m.status)}
-                          className="w-14 rounded border border-slate-300 px-2 py-1 text-center font-mono font-bold"
-                        />
-                        <span>:</span>
-                        <input
-                          type="number"
-                          min={0}
-                          value={m.awayScore}
-                          onChange={(e) => handleQuickScore(m.id, m.homeScore, Number(e.target.value), m.status)}
-                          className="w-14 rounded border border-slate-300 px-2 py-1 text-center font-mono font-bold"
-                        />
-                      </div>
-                    </td>
-                    <td className="py-3 px-2">
-                      <select
-                        value={m.status}
-                        onChange={(e) => handleQuickScore(m.id, m.homeScore, m.awayScore, e.target.value)}
-                        className="rounded border border-slate-300 px-2 py-1 bg-white font-semibold"
-                      >
-                        <option value="scheduled">Terjadwal</option>
-                        <option value="live">LIVE</option>
-                        <option value="finished">Selesai</option>
-                      </select>
-                    </td>
-                    <td className="py-3 pl-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteMatch(m.id)}
-                        className="p-1.5 rounded hover:bg-red-100 text-red-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
+            <div className="overflow-x-auto -mx-1 px-1">
+              <table className="w-full min-w-[500px] text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3">Babak & Waktu</th>
+                    <th className="py-2 px-2">Pertandingan</th>
+                    <th className="py-2 px-2">Skor Home : Away</th>
+                    <th className="py-2 px-2">Status</th>
+                    <th className="py-2 pl-2 text-right">Hapus</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {state.matches.map((m) => (
+                    <tr key={m.id}>
+                      <td className="py-3 pr-3">
+                        <span className="font-semibold text-slate-900">{m.roundLabel}</span>
+                        <span className="block text-slate-500 font-mono tabular-nums">
+                          {m.date} · {m.time}–{m.endTime || computeMatchEndTime(m.time, tHalfDuration, tHalftime)} WIB
+                        </span>
+                      </td>
+                      <td className="py-3 px-2 font-semibold text-slate-800 whitespace-nowrap">
+                        {teamMap.get(m.homeTeamId)?.shortName} vs {teamMap.get(m.awayTeamId)?.shortName}
+                      </td>
+                      <td className="py-3 px-2">
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            value={m.homeScore}
+                            onChange={(e) => handleQuickScore(m.id, Number(e.target.value), m.awayScore, m.status)}
+                            className="w-12 sm:w-14 rounded border border-slate-300 px-1.5 sm:px-2 py-1 text-center font-mono font-bold"
+                          />
+                          <span>:</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={m.awayScore}
+                            onChange={(e) => handleQuickScore(m.id, m.homeScore, Number(e.target.value), m.status)}
+                            className="w-12 sm:w-14 rounded border border-slate-300 px-1.5 sm:px-2 py-1 text-center font-mono font-bold"
+                          />
+                        </div>
+                      </td>
+                      <td className="py-3 px-2">
+                        <select
+                          value={m.status}
+                          onChange={(e) => handleQuickScore(m.id, m.homeScore, m.awayScore, e.target.value)}
+                          className="rounded border border-slate-300 px-2 py-1 bg-white font-semibold"
+                        >
+                          <option value="scheduled">Terjadwal</option>
+                          <option value="live">LIVE</option>
+                          <option value="finished">Selesai</option>
+                        </select>
+                      </td>
+                      <td className="py-3 pl-2 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMatch(m.id)}
+                          className="p-1.5 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
       {/* TAB 3: ACCESS CODE MANAGEMENT */}
       {tab === 'accounts' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4 text-xs">
+        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4 text-xs">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-5 h-5 text-emerald-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Buat / Reset Kode Akses Akun</h2>
+              <KeyRound className="w-5 h-5 text-emerald-700 shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Buat / Reset Kode Akses Akun</h2>
             </div>
 
             <button
               type="button"
               onClick={handleAutoGenerateAccounts}
-              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
+              className="w-full py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold cursor-pointer"
             >
               Generate Kode Otomatis Semua Tim, Tiketing & Statistik
             </button>
@@ -3299,9 +3301,9 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </form>
           </div>
 
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5">
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h3 className="font-display text-lg font-bold text-slate-900">
+              <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 Daftar Kode Akses Aktif ({accounts.length})
               </h3>
               <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
@@ -3310,13 +3312,13 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
             <div className="divide-y divide-slate-100 text-xs">
               {accounts.map((acc) => (
-                <div key={acc.id} className="py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-slate-900">{acc.label}</p>
+                <div key={acc.id} className="py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 truncate">{acc.label}</p>
                     <p className="text-slate-500 uppercase">{acc.role}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-sm px-2.5 py-1 rounded bg-slate-100 text-slate-900">
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <span className="font-mono font-bold text-xs sm:text-sm px-2.5 py-1 rounded bg-slate-100 text-slate-900">
                       {acc.displayCode}
                     </span>
                     <button
@@ -3350,16 +3352,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
       {/* TAB 4: AI SOCIAL MEDIA FLYER & BANNER STUDIO */}
       {tab === 'flyer' && (
-        <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4 text-xs">
+        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4 text-xs">
             <div className="flex items-center gap-2">
-              <Wand2 className="w-5 h-5 text-indigo-600" />
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <Wand2 className="w-5 h-5 text-indigo-600 shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
                 Studio Banner & Flyer Sosial Media AI
               </h2>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Jenis Konten</label>
                 <select
@@ -3459,21 +3461,21 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-base text-slate-900">Pratinjau HD & Unduh ke Galeri</h3>
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <h3 className="font-display font-bold text-sm sm:text-base text-slate-900">Pratinjau HD & Unduh ke Galeri</h3>
               <button
                 type="button"
                 onClick={handleDownloadFlyer}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto justify-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Download className="w-4 h-4" /> Unduh Flyer PNG ke Galeri
               </button>
             </div>
-            <div className="bg-slate-100 rounded-xl p-4 flex justify-center">
+            <div className="bg-slate-100 rounded-xl p-2.5 sm:p-4 flex justify-center overflow-hidden">
               <canvas
                 ref={flyerCanvasRef}
-                className="max-h-[540px] w-auto rounded-lg shadow-md border border-slate-200"
+                className="max-w-full max-h-[420px] sm:max-h-[540px] w-auto h-auto rounded-lg shadow-md border border-slate-200"
               />
             </div>
           </div>
@@ -3482,11 +3484,11 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
       {/* TAB 5: GALLERY & TEAM NOTIFICATIONS */}
       {tab === 'media' && (
-        <div className="grid lg:grid-cols-2 gap-6 items-start">
-          <form onSubmit={handleAddGallery} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
+        <div className="grid lg:grid-cols-2 gap-4 sm:gap-6 items-start">
+          <form onSubmit={handleAddGallery} className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2">
-              <Camera className="w-5 h-5 text-emerald-700" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Tambah Foto Dokumentasi Turnamen</h2>
+              <Camera className="w-5 h-5 text-emerald-700 shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Tambah Foto Dokumentasi Turnamen</h2>
             </div>
             <input
               required
@@ -3529,10 +3531,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             </button>
           </form>
 
-          <form onSubmit={handleSendNotif} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
+          <form onSubmit={handleSendNotif} className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2">
-              <Bell className="w-5 h-5 text-indigo-600" />
-              <h2 className="font-display text-lg font-bold text-slate-900">Kirim Pengumuman ke Akun Tim</h2>
+              <Bell className="w-5 h-5 text-indigo-600 shrink-0" />
+              <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Kirim Pengumuman ke Akun Tim</h2>
             </div>
             <select
               value={notifTeam}
