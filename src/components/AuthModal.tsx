@@ -1,8 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Cloud, KeyRound, ShieldCheck, X } from 'lucide-react';
-import { signInWithGooglePopup, signOutFirebase } from '../firebase';
+import { ADMIN_BOOTSTRAP_EMAIL, signInWithGooglePopup, signOutFirebase } from '../firebase';
+import { lookupAccessCodeInFirestoreClient } from '../services/firestoreSync';
 import type { AuthSession } from '../types';
-import { safeReadJson } from '../utils/api';
+import {
+  CLOUD_ACCESS_TOKEN,
+  CLOUD_ADMIN_TOKEN,
+  isApiUnavailableError,
+  safeReadJson,
+} from '../utils/api';
 
 interface AuthModalProps {
   open: boolean;
@@ -24,14 +30,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
     fetch('/api/auth/status')
       .then((r) => (r.ok ? safeReadJson<{ adminConfigured?: boolean }>(r) : { adminConfigured: true }))
       .then((d) => {
-        setAdminConfigured(Boolean(d.adminConfigured));
-        if (!d.adminConfigured) {
-          setMode('claim_admin');
-        } else {
-          setMode('login');
-        }
+        const configured = d.adminConfigured !== false;
+        setAdminConfigured(configured);
+        setMode(configured ? 'login' : 'claim_admin');
       })
-      .catch(() => {});
+      .catch(() => {
+        setAdminConfigured(true);
+        setMode('login');
+      });
   }, [open]);
 
   if (!open) return null;
@@ -42,19 +48,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
     try {
       const user = await signInWithGooglePopup();
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/auth/firebase-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
-      if (!res.ok || !data.token || !data.session) {
+
+      const fallbackGoogleAdmin = async () => {
+        const email = user.email?.toLowerCase().trim() ?? '';
+        if (user.emailVerified && email === ADMIN_BOOTSTRAP_EMAIL) {
+          setCode('');
+          onSuccess(CLOUD_ADMIN_TOKEN, {
+            role: 'admin',
+            label: `Admin Turnamen (${user.displayName || email})`,
+          });
+          onClose();
+          return;
+        }
         await signOutFirebase().catch(() => {});
-        throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
+        throw new Error('Akun Google tidak memiliki izin Admin turnamen.');
+      };
+
+      try {
+        const res = await fetch('/api/auth/firebase-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        if (res.status === 404 || res.status >= 502) {
+          await fallbackGoogleAdmin();
+          return;
+        }
+        const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+        if (!res.ok || !data.token || !data.session) {
+          await signOutFirebase().catch(() => {});
+          throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
+        }
+        setCode('');
+        onSuccess(data.token, data.session);
+        onClose();
+      } catch (apiErr) {
+        if (isApiUnavailableError(apiErr)) {
+          await fallbackGoogleAdmin();
+          return;
+        }
+        throw apiErr;
       }
-      setCode('');
-      onSuccess(data.token, data.session);
-      onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
       if (!msg.includes('popup-closed-by-user')) {
@@ -69,20 +103,59 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, onClose, onSuccess }
     e.preventDefault();
     setLoading(true);
     setErrorMsg(null);
+
+    const fallbackCloudAccessCodeLogin = async () => {
+      const cleanCode = code.trim();
+      const cloudLookup = await lookupAccessCodeInFirestoreClient(cleanCode);
+      if (cloudLookup.found && cloudLookup.record) {
+        if (!cloudLookup.record.active) {
+          throw new Error('Kode akses ini sudah dinonaktifkan oleh admin.');
+        }
+        setCode('');
+        onSuccess(CLOUD_ACCESS_TOKEN, {
+          role: cloudLookup.record.role,
+          label: cloudLookup.record.label,
+          teamId: cloudLookup.record.teamId,
+        });
+        onClose();
+        return;
+      }
+      if (mode === 'claim_admin') {
+        throw new Error(
+          'Server API belum aktif di URL ini. Gunakan "Masuk Admin dengan Google (Cloud DB)" untuk masuk sebagai Admin.'
+        );
+      }
+      throw new Error(
+        'Kode akses tidak ditemukan di Cloud Database. Pastikan kode aktif sudah dibuat Admin & tersinkron ke Cloud, lalu coba lagi.'
+      );
+    };
+
     try {
       const endpoint = mode === 'claim_admin' ? '/api/auth/claim-admin' : '/api/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: code.trim() }),
-      });
-      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
-      if (!res.ok || !data.token || !data.session) {
-        throw new Error(data.error || 'Gagal memverifikasi kode akses.');
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: code.trim() }),
+        });
+        if (res.status === 404 || res.status >= 502) {
+          await fallbackCloudAccessCodeLogin();
+          return;
+        }
+        const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+        if (!res.ok || !data.token || !data.session) {
+          throw new Error(data.error || 'Gagal memverifikasi kode akses.');
+        }
+        setCode('');
+        onSuccess(data.token, data.session);
+        onClose();
+      } catch (apiErr) {
+        if (isApiUnavailableError(apiErr)) {
+          await fallbackCloudAccessCodeLogin();
+          return;
+        }
+        throw apiErr;
       }
-      setCode('');
-      onSuccess(data.token, data.session);
-      onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Terjadi kesalahan.');
     } finally {

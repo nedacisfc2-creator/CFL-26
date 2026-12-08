@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -768,3 +769,49 @@ export async function syncAccessAccountsToFirestore(
   }
   return opsCount;
 }
+
+export interface ClientAccessCodeLookupResult {
+  found: boolean;
+  record?: {
+    id: string;
+    role: 'team' | 'ticketing' | 'stats';
+    teamId?: string;
+    label: string;
+    active: boolean;
+    updatedAt: string;
+  };
+}
+
+export async function lookupAccessCodeInFirestoreClient(
+  rawCode: string
+): Promise<ClientAccessCodeLookupResult> {
+  const clean = rawCode.trim();
+  if (!clean) return { found: false };
+
+  const codeHash = await computeCodeLookupId(clean);
+  try {
+    const snap = await getDoc(doc(db, 'access_code_index', codeHash));
+    if (!snap.exists()) {
+      return { found: false };
+    }
+    const data = snap.data();
+    const role = data.role;
+    if (role !== 'team' && role !== 'ticketing' && role !== 'stats') {
+      return { found: false };
+    }
+    return {
+      found: true,
+      record: {
+        id: String(data.id || ''),
+        role,
+        teamId: typeof data.teamId === 'string' && data.teamId ? data.teamId : undefined,
+        label: String(data.label || 'Akun CFL'),
+        active: Boolean(data.active),
+        updatedAt: String(data.updatedAt || ''),
+      },
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `access_code_index/${codeHash}`);
+  }
+}
+

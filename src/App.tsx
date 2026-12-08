@@ -29,7 +29,12 @@ import { TeamPortalView } from './components/TeamPortalView';
 import { TicketingView } from './components/TicketingView';
 import { AdminPortalView } from './components/AdminPortalView';
 import { AuthModal } from './components/AuthModal';
-import { safeReadJson } from './utils/api';
+import {
+  CLOUD_ADMIN_TOKEN,
+  isApiUnavailableError,
+  isCloudDirectToken,
+  safeReadJson,
+} from './utils/api';
 
 type NavTab = 'home' | 'schedule' | 'gallery' | 'analytics' | 'tickets' | 'portal';
 
@@ -68,13 +73,22 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Auto-restore Express Admin session on reload when Google Admin is already signed in
+  // Auto-restore Admin session on reload when Google Admin is already signed in
   useEffect(() => {
     if (!authReady || !firebaseUser?.emailVerified) return;
     if (firebaseUser.email?.toLowerCase().trim() !== ADMIN_BOOTSTRAP_EMAIL) return;
     if (token && session?.role === 'admin') return;
 
     let cancelled = false;
+    const restoreCloudDirectAdmin = () => {
+      if (cancelled) return;
+      setToken(CLOUD_ADMIN_TOKEN);
+      setSession({
+        role: 'admin',
+        label: `Admin Turnamen (${firebaseUser.displayName || firebaseUser.email})`,
+      });
+    };
+
     (async () => {
       try {
         const idToken = await firebaseUser.getIdToken();
@@ -83,14 +97,21 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ idToken }),
         });
-        if (!res.ok || cancelled) return;
+        if (cancelled) return;
+        if (res.status === 404 || res.status >= 502) {
+          restoreCloudDirectAdmin();
+          return;
+        }
+        if (!res.ok) return;
         const data = await safeReadJson<{ token?: string; session?: AuthSession }>(res);
         if (!cancelled && data.token && data.session) {
           setToken(data.token);
           setSession(data.session);
         }
-      } catch {
-        // silent restore fallback
+      } catch (err) {
+        if (isApiUnavailableError(err)) {
+          restoreCloudDirectAdmin();
+        }
       }
     })();
     return () => {
@@ -104,6 +125,7 @@ export default function App() {
       authToken: string,
       accessAccounts?: AdminAccountView[]
     ) => {
+      if (isCloudDirectToken(authToken)) return;
       try {
         skipNextExpressUploadRef.current = true;
         const res = await fetch('/api/state/sync-from-cloud', {
@@ -123,13 +145,16 @@ export default function App() {
         }
       } catch (err) {
         skipNextExpressUploadRef.current = false;
-        console.error('Failed to hydrate Express state from Cloud Firestore:', err);
+        if (!isApiUnavailableError(err)) {
+          console.error('Failed to hydrate Express state from Cloud Firestore:', err);
+        }
       }
     },
     []
   );
 
   const pullCloudToExpress = useCallback(async (authToken?: string) => {
+    if (isCloudDirectToken(authToken)) return;
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers.Authorization = `Bearer ${authToken}`;
@@ -149,10 +174,38 @@ export default function App() {
   }, []);
 
   const fetchState = useCallback(async () => {
+    const loadFromFirestoreFallback = async (prevErr?: unknown) => {
+      try {
+        const cloudState = await loadTournamentStateFromFirestore(isVerifiedAdmin);
+        if (cloudState) {
+          seedFingerprintCache(cloudState);
+          lastCloudUpdatedAtRef.current = cloudState.updatedAt;
+          currentStateUpdatedAtRef.current = cloudState.updatedAt;
+          setState(cloudState);
+          setLoadError(null);
+          return;
+        }
+      } catch {
+        // ignore and fall through to error check
+      }
+      if (!state && prevErr) {
+        setLoadError(prevErr instanceof Error ? prevErr.message : 'Koneksi server terganggu.');
+      }
+    };
+
+    if (isCloudDirectToken(token)) {
+      await loadFromFirestoreFallback();
+      return;
+    }
+
     try {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/state', { headers });
+      if (res.status === 404 || res.status >= 502) {
+        await loadFromFirestoreFallback();
+        return;
+      }
       if (!res.ok) {
         const errData = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         throw new Error(errData.error || 'Gagal memuat data turnamen.');
@@ -181,9 +234,15 @@ export default function App() {
         });
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Koneksi server terganggu.');
+      if (isApiUnavailableError(err)) {
+        await loadFromFirestoreFallback(err);
+        return;
+      }
+      if (!state) {
+        setLoadError(err instanceof Error ? err.message : 'Koneksi server terganggu.');
+      }
     }
-  }, [token, isVerifiedAdmin, session?.role]);
+  }, [token, isVerifiedAdmin, session?.role, state]);
 
   useEffect(() => {
     fetchState();
@@ -224,7 +283,7 @@ export default function App() {
           setState(cloudState);
           setLoadError(null);
 
-          if (isAdminSession && token) {
+          if (isAdminSession && token && !isCloudDirectToken(token)) {
             let accountsToSync = cloudAccounts;
             if (accountsToSync.length === 0) {
               const accRes = await fetch('/api/admin/accounts', {
@@ -247,10 +306,10 @@ export default function App() {
                 accountsToSync.length > 0 ? accountsToSync : undefined
               );
             }
-          } else {
+          } else if (!isCloudDirectToken(token)) {
             await pullCloudToExpress(token ?? undefined);
           }
-        } else if (isAdminSession && token) {
+        } else if (isAdminSession && token && !isCloudDirectToken(token)) {
           // Either Cloud Firestore is empty OR local Express has newer Team/Staff mutations
           setCloudSyncing(true);
           try {
@@ -318,6 +377,7 @@ export default function App() {
 
   // Real-time SSE sync within same server instance
   useEffect(() => {
+    if (isCloudDirectToken(token)) return;
     const evtSource = new EventSource('/api/stream');
     evtSource.addEventListener('state', (event) => {
       try {
@@ -345,10 +405,25 @@ export default function App() {
     }
     setCloudSyncing(true);
     try {
+      if (token === CLOUD_ADMIN_TOKEN) {
+        if (state) {
+          lastCloudUpdatedAtRef.current = state.updatedAt;
+          await syncStateToFirestore(state, { forceAll: true });
+        }
+        return;
+      }
+
       const [stateRes, accRes] = await Promise.all([
         fetch('/api/state', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/accounts', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
+      if (stateRes.status === 404 || stateRes.status >= 502) {
+        if (state) {
+          lastCloudUpdatedAtRef.current = state.updatedAt;
+          await syncStateToFirestore(state, { forceAll: true });
+        }
+        return;
+      }
       if (!stateRes.ok) {
         const errData = await safeReadJson<{ error?: string }>(stateRes).catch(() => ({ error: undefined }));
         throw new Error(errData.error || 'Gagal mengambil data terbaru dari server.');
@@ -363,10 +438,35 @@ export default function App() {
         );
         await syncAccessAccountsToFirestore(accJson.accounts || []);
       }
+    } catch (err) {
+      if (isApiUnavailableError(err) && state) {
+        lastCloudUpdatedAtRef.current = state.updatedAt;
+        await syncStateToFirestore(state, { forceAll: true });
+        return;
+      }
+      throw err;
     } finally {
       setCloudSyncing(false);
     }
-  }, [token, isVerifiedAdmin]);
+  }, [token, isVerifiedAdmin, state]);
+
+  const handleCloudAdminSaveState = useCallback(
+    async (nextState: PublicTournamentState) => {
+      if (!isVerifiedAdmin) {
+        throw new Error('Masuk dengan akun Google Admin terlebih dahulu.');
+      }
+      const stamped: PublicTournamentState = {
+        ...nextState,
+        updatedAt: new Date().toISOString(),
+      };
+      lastCloudUpdatedAtRef.current = stamped.updatedAt;
+      currentStateUpdatedAtRef.current = stamped.updatedAt;
+      hasLocalMutationsRef.current = false;
+      setState(stamped);
+      await syncStateToFirestore(stamped);
+    },
+    [isVerifiedAdmin]
+  );
 
   const handleSyncAccessAccounts = useCallback(
     async (accounts: AdminAccountView[]) => {
@@ -381,18 +481,45 @@ export default function App() {
     try {
       const user = await signInWithGooglePopup();
       const idToken = await user.getIdToken();
-      const res = await fetch('/api/auth/firebase-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
-      if (!res.ok || !data.token || !data.session) {
+
+      const fallbackCloudAdmin = async () => {
+        const email = user.email?.toLowerCase().trim() ?? '';
+        if (user.emailVerified && email === ADMIN_BOOTSTRAP_EMAIL) {
+          setToken(CLOUD_ADMIN_TOKEN);
+          setSession({
+            role: 'admin',
+            label: `Admin Turnamen (${user.displayName || email})`,
+          });
+          return;
+        }
         await signOutFirebase().catch(() => {});
-        throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
+        throw new Error('Akun Google tidak memiliki izin Admin turnamen.');
+      };
+
+      try {
+        const res = await fetch('/api/auth/firebase-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        if (res.status === 404 || res.status >= 502) {
+          await fallbackCloudAdmin();
+          return;
+        }
+        const data = await safeReadJson<{ token?: string; session?: AuthSession; error?: string }>(res);
+        if (!res.ok || !data.token || !data.session) {
+          await signOutFirebase().catch(() => {});
+          throw new Error(data.error || 'Akun Google tidak memiliki izin Admin turnamen.');
+        }
+        setToken(data.token);
+        setSession(data.session);
+      } catch (apiErr) {
+        if (isApiUnavailableError(apiErr)) {
+          await fallbackCloudAdmin();
+          return;
+        }
+        throw apiErr;
       }
-      setToken(data.token);
-      setSession(data.session);
     } finally {
       setCloudSyncing(false);
     }
@@ -675,6 +802,7 @@ export default function App() {
                 onSyncToCloud={handleManualSyncToCloud}
                 onConnectGoogleCloud={handleConnectGoogleCloud}
                 onSyncAccessAccounts={handleSyncAccessAccounts}
+                onCloudSaveState={handleCloudAdminSaveState}
               />
             )}
 

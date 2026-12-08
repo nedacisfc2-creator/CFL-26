@@ -44,9 +44,10 @@ import {
   parseTimeToMinutes,
   resizeImageFileToDataUrl,
 } from '../utils/tournament';
+import { loadAdminAccessAccountsFromFirestore } from '../services/firestoreSync';
 import { JerseySvg } from './JerseySvg';
 import { TeamLogo } from './TeamLogo';
-import { safeReadJson } from '../utils/api';
+import { CLOUD_ADMIN_TOKEN, isApiUnavailableError, safeReadJson } from '../utils/api';
 
 interface AdminPortalViewProps {
   state: PublicTournamentState;
@@ -59,6 +60,7 @@ interface AdminPortalViewProps {
   onSyncToCloud?: () => Promise<void>;
   onConnectGoogleCloud?: () => Promise<void>;
   onSyncAccessAccounts?: (accounts: AdminAccountView[]) => Promise<void>;
+  onCloudSaveState?: (nextState: PublicTournamentState) => Promise<void>;
 }
 
 interface FlyerSpec {
@@ -86,8 +88,11 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   onSyncToCloud,
   onConnectGoogleCloud,
   onSyncAccessAccounts,
+  onCloudSaveState,
 }) => {
   const isAdmin = session?.role === 'admin';
+  const canUseCloudFallback = Boolean(cloudConnected && onCloudSaveState);
+  const isCloudDirect = token === CLOUD_ADMIN_TOKEN;
   const [tab, setTab] = useState<'settings' | 'branding' | 'matches' | 'accounts' | 'flyer' | 'media'>('settings');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -201,10 +206,26 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   const loadAccounts = async (): Promise<AdminAccountView[]> => {
     if (!token || !isAdmin) return [];
+    const fallbackCloudAccounts = async () => {
+      const list = await loadAdminAccessAccountsFromFirestore();
+      setAccounts(list);
+      return list;
+    };
+    if (isCloudDirect) {
+      try {
+        return await fallbackCloudAccounts();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar akun dari Cloud.');
+        return [];
+      }
+    }
     try {
       const res = await fetch('/api/admin/accounts', {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 404 || res.status >= 502) {
+        return await fallbackCloudAccounts();
+      }
       if (res.ok) {
         const data = await safeReadJson<{ accounts?: AdminAccountView[] }>(res);
         const list = data.accounts || [];
@@ -212,6 +233,9 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         return list;
       }
     } catch (err) {
+      if (isApiUnavailableError(err) && cloudConnected) {
+        return await fallbackCloudAccounts().catch(() => []);
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memuat daftar akun.');
     }
     return [];
@@ -524,31 +548,60 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     setErrorMsg(null);
   };
 
+  const commitCloudPatch = async (
+    updater: (prev: PublicTournamentState) => PublicTournamentState,
+    successMessage: string
+  ) => {
+    if (!onCloudSaveState) {
+      throw new Error('Server API belum aktif di URL ini. Hubungkan Google Cloud Admin untuk menyimpan.');
+    }
+    const nextState = updater(state);
+    await onCloudSaveState(nextState);
+    showMsg(successMessage);
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const settingsPayload = {
+      name: tName,
+      subtitle: tSub,
+      venue: tVenue,
+      format: tFormat,
+      groupLegMode: tGroupLegMode,
+      halfDurationMinutes: tHalfDuration,
+      halftimeMinutes: tHalftime,
+      matchBreakMinutes: tMatchBreak,
+      scheduleStartDate: tStartDate,
+      scheduleStartTime: tStartTime,
+      leg2StartDate: tLeg2StartDate,
+      leg2StartTime: tLeg2StartTime,
+      leg2HalfDurationMinutes: tLeg2HalfDuration,
+      ticketingEnabled: tTicketing,
+      awards: tAwards,
+    };
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, ...settingsPayload },
+        }),
+        'Pengaturan turnamen, format kompetisi, waktu laga & status penjualan tiket diperbarui di Cloud.'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          name: tName,
-          subtitle: tSub,
-          venue: tVenue,
-          format: tFormat,
-          groupLegMode: tGroupLegMode,
-          halfDurationMinutes: tHalfDuration,
-          halftimeMinutes: tHalftime,
-          matchBreakMinutes: tMatchBreak,
-          scheduleStartDate: tStartDate,
-          scheduleStartTime: tStartTime,
-          leg2StartDate: tLeg2StartDate,
-          leg2StartTime: tLeg2StartTime,
-          leg2HalfDurationMinutes: tLeg2HalfDuration,
-          ticketingEnabled: tTicketing,
-          awards: tAwards,
-        }),
+        body: JSON.stringify(settingsPayload),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menyimpan pengaturan turnamen.');
@@ -557,6 +610,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Pengaturan turnamen, format kompetisi, waktu laga & status penjualan tiket diperbarui.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menyimpan ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan turnamen.');
     }
   };
@@ -577,12 +636,28 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     };
     setTAwards(emptyAwards);
     if (!token) return;
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, awards: emptyAwards },
+        }),
+        'Penghargaan & Best 5 Futsal dikosongkan di Cloud (belum ada hasil).'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ awards: emptyAwards }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal mengosongkan penghargaan.');
@@ -591,6 +666,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Penghargaan & Best 5 Futsal dikosongkan (belum ada hasil).');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menyimpan ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengosongkan penghargaan.');
     }
   };
@@ -599,7 +680,19 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     e.preventDefault();
     if (!token) return;
     setBrandingSaving(true);
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, season: tSeason, branding: tBranding },
+        }),
+        'Pengaturan aplikasi, header, footer, dan logo berhasil disimpan ke Cloud.'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -608,6 +701,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           branding: tBranding,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menyimpan pengaturan aplikasi.');
@@ -616,6 +713,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Pengaturan aplikasi, header, footer, dan logo berhasil disimpan.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menyimpan ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan aplikasi.');
     } finally {
       setBrandingSaving(false);
@@ -643,12 +746,28 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     };
     setTBranding(resetVal);
     if (!token) return;
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          settings: { ...prev.settings, branding: resetVal },
+        }),
+        'Pengaturan tampilan aplikasi dikembalikan ke setelan bawaan di Cloud.'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ branding: resetVal }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal mereset pengaturan tampilan aplikasi.');
@@ -657,6 +776,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Pengaturan tampilan aplikasi dikembalikan ke setelan bawaan.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal mereset di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset pengaturan tampilan aplikasi.');
     }
   };
@@ -664,7 +789,43 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleAddTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const saveToCloud = async () => {
+      const cleanName = newTeamName.trim();
+      const cleanShort = (newTeamShort.trim() || cleanName.slice(0, 4)).toUpperCase();
+      if (cleanName.length < 2) {
+        throw new Error('Nama tim minimal 2 karakter.');
+      }
+      const newTeam: Team = {
+        id: `team-${Date.now()}`,
+        name: cleanName,
+        shortName: cleanShort,
+        group: newTeamGroup.trim() || 'Grup A',
+        coachName: newTeamCoach.trim() || 'Pelatih Tim',
+        schoolAddress: 'Kabupaten Ciamis',
+        foundedYear: 2010,
+        logoUrl: '',
+        formation: '1-2-1',
+        tacticalNotes: '',
+        jerseys: {
+          home: { template: 'solid', primaryColor: '#059669', secondaryColor: '#ffffff', accentColor: '#10b981' },
+          away: { template: 'sash', primaryColor: '#0f172a', secondaryColor: '#ffffff', accentColor: '#38bdf8' },
+        },
+        fairPlayPoints: 95,
+        performanceHistory: [],
+      };
+      await commitCloudPatch(
+        (prev) => ({ ...prev, teams: [...prev.teams, newTeam] }),
+        `Tim ${newTeam.name} berhasil ditambahkan ke Cloud.`
+      );
+      setNewTeamName('');
+      setNewTeamShort('');
+      setNewTeamCoach('');
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/teams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -675,6 +836,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           coachName: newTeamCoach,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; team?: { name: string } }>(res);
       if (!res.ok || !data.team) {
         setErrorMsg(data.error || 'Gagal menambahkan tim.');
@@ -686,6 +851,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Tim ${data.team.name} berhasil ditambahkan.`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menambahkan tim ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan tim.');
     }
   };
@@ -708,12 +879,44 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     e.preventDefault();
     if (!token || !editingTeamId) return;
     setTeamActionLoading(true);
+    const saveToCloud = async () => {
+      const targetName = editTeamForm.name.trim() || 'Tim Futsal';
+      await commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          teams: prev.teams.map((t) =>
+            t.id === editingTeamId
+              ? {
+                  ...t,
+                  name: targetName,
+                  shortName: editTeamForm.shortName.trim().toUpperCase() || t.shortName,
+                  group: editTeamForm.group.trim() || t.group,
+                  coachName: editTeamForm.coachName.trim(),
+                  schoolAddress: editTeamForm.schoolAddress.trim(),
+                  foundedYear: Number(editTeamForm.foundedYear) || t.foundedYear,
+                  fairPlayPoints: Number(editTeamForm.fairPlayPoints) || t.fairPlayPoints,
+                }
+              : t
+          ),
+        }),
+        `Data tim ${targetName} berhasil diperbarui di Cloud.`
+      );
+      setEditingTeamId(null);
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch(`/api/admin/teams/${editingTeamId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify(editTeamForm),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; team?: { name: string } }>(res);
       if (!res.ok || !data.team) {
         setErrorMsg(data.error || 'Gagal memperbarui data tim.');
@@ -723,6 +926,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Data tim ${data.team.name} berhasil diperbarui.`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal memperbarui tim di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui data tim.');
     } finally {
       setTeamActionLoading(false);
@@ -732,11 +941,33 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleDeleteTeam = async (teamId: string) => {
     if (!token) return;
     setTeamActionLoading(true);
+    const saveToCloud = async () => {
+      const targetName = teamMap.get(teamId)?.name ?? '';
+      await commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          teams: prev.teams.filter((t) => t.id !== teamId),
+          players: prev.players.filter((p) => p.teamId !== teamId),
+          matches: prev.matches.filter((m) => m.homeTeamId !== teamId && m.awayTeamId !== teamId),
+        }),
+        `Tim ${targetName} beserta pemain dan jadwal terkait berhasil dihapus dari Cloud.`
+      );
+      setConfirmDeleteTeamId(null);
+      if (editingTeamId === teamId) setEditingTeamId(null);
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch(`/api/admin/teams/${teamId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; deletedTeamName?: string }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal menghapus tim.');
@@ -747,6 +978,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Tim ${data.deletedTeamName ?? ''} beserta pemain dan jadwal terkait berhasil dihapus.`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menghapus tim di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus tim.');
     } finally {
       setTeamActionLoading(false);
@@ -757,7 +994,63 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     e.preventDefault();
     if (!token) return;
     const computedEndTime = computeMatchEndTime(mTime, tHalfDuration, tHalftime);
+    const saveToCloud = () => {
+      if (!mHome || !mAway || mHome === mAway) {
+        throw new Error('Pilih dua tim berbeda untuk pertandingan.');
+      }
+      const homeTeam = teamMap.get(mHome);
+      const newMatch = {
+        id: `match-${Date.now()}`,
+        roundLabel: mRound.trim() || 'Laga Turnamen',
+        stage: 'group' as const,
+        group: homeTeam?.group || 'Grup A',
+        date: mDate,
+        time: mTime,
+        endTime: computedEndTime,
+        venue: state.settings.venue,
+        homeTeamId: mHome,
+        awayTeamId: mAway,
+        status: 'scheduled' as const,
+        homeScore: 0,
+        awayScore: 0,
+        homeJerseyChoice: 'home' as const,
+        awayJerseyChoice: 'away' as const,
+        homeLineup: { starters: [], subs: [] },
+        awayLineup: { starters: [], subs: [] },
+        events: [],
+        teamStats: {
+          home: {
+            possession: 50,
+            shotsOnTarget: 0,
+            shotsOffTarget: 0,
+            passes: 0,
+            passAccuracy: 0,
+            intercepts: 0,
+            saves: 0,
+            fouls: 0,
+          },
+          away: {
+            possession: 50,
+            shotsOnTarget: 0,
+            shotsOffTarget: 0,
+            passes: 0,
+            passAccuracy: 0,
+            intercepts: 0,
+            saves: 0,
+            fouls: 0,
+          },
+        },
+      };
+      return commitCloudPatch(
+        (prev) => ({ ...prev, matches: [...prev.matches, newMatch] }),
+        `Jadwal pertandingan baru (${mTime}–${computedEndTime} WIB) ditambahkan ke Cloud.`
+      );
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -770,6 +1063,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           endTime: computedEndTime,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal menambahkan jadwal pertandingan.');
@@ -778,12 +1075,24 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Jadwal pertandingan baru (${mTime}–${computedEndTime} WIB) ditambahkan.`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menambah jadwal di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan jadwal pertandingan.');
     }
   };
 
   const handleAutoSchedule = async () => {
     if (!token) return;
+    if (isCloudDirect) {
+      setErrorMsg(
+        'Generator jadwal otomatis membutuhkan server API aktif. Silakan gunakan tombol Tambah Jadwal Manual di bawah atau buka server utama.'
+      );
+      return;
+    }
     try {
       const res = await fetch('/api/admin/matches/auto-generate', {
         method: 'POST',
@@ -823,11 +1132,59 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
 
   const handleResetAllMatches = async () => {
     if (!token) return;
+    const saveToCloud = async () => {
+      const count = state.matches.length;
+      await commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          matches: prev.matches.map((m) => ({
+            ...m,
+            status: 'scheduled',
+            homeScore: 0,
+            awayScore: 0,
+            events: [],
+            aiAnalysis: undefined,
+            teamStats: {
+              home: {
+                possession: 50,
+                shotsOnTarget: 0,
+                shotsOffTarget: 0,
+                passes: 0,
+                passAccuracy: 0,
+                intercepts: 0,
+                saves: 0,
+                fouls: 0,
+              },
+              away: {
+                possession: 50,
+                shotsOnTarget: 0,
+                shotsOffTarget: 0,
+                passes: 0,
+                passAccuracy: 0,
+                intercepts: 0,
+                saves: 0,
+                fouls: 0,
+              },
+            },
+          })),
+        }),
+        `Seluruh ${count} pertandingan berhasil di-reset ke 0-0 (Terjadwal) di Cloud.`
+      );
+      setConfirmMatchesAction(null);
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/matches/reset', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; resetCount?: number }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal mereset pertandingan.');
@@ -837,17 +1194,39 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Seluruh ${data.resetCount ?? 0} pertandingan dan statistik klasemen berhasil di-reset ke 0-0 (Terjadwal).`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal mereset di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mereset pertandingan.');
     }
   };
 
   const handleDeleteAllMatches = async () => {
     if (!token) return;
+    const saveToCloud = async () => {
+      const count = state.matches.length;
+      await commitCloudPatch(
+        (prev) => ({ ...prev, matches: [] }),
+        `Seluruh ${count} jadwal pertandingan telah dihapus dari Cloud.`
+      );
+      setConfirmMatchesAction(null);
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/matches', {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; deletedCount?: number }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal menghapus jadwal pertandingan.');
@@ -857,18 +1236,49 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg(`Seluruh ${data.deletedCount ?? 0} jadwal pertandingan telah dihapus.`);
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menghapus jadwal di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus jadwal pertandingan.');
     }
   };
 
   const handleQuickScore = async (matchId: string, homeScore: number, awayScore: number, status: string) => {
     if (!token) return;
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({
+          ...prev,
+          matches: prev.matches.map((m) =>
+            m.id === matchId
+              ? {
+                  ...m,
+                  homeScore: Math.max(0, homeScore),
+                  awayScore: Math.max(0, awayScore),
+                  status: status as 'scheduled' | 'live' | 'finished',
+                }
+              : m
+          ),
+        }),
+        'Skor & status laga diperbarui secara real-time ke Cloud.'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch(`/api/matches/${matchId}/stats`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ homeScore, awayScore, status }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal memperbarui skor laga.');
@@ -877,17 +1287,36 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Skor & status laga diperbarui secara real-time.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal memperbarui skor di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui skor laga.');
     }
   };
 
   const handleDeleteMatch = async (matchId: string) => {
     if (!token) return;
+    const saveToCloud = () =>
+      commitCloudPatch(
+        (prev) => ({ ...prev, matches: prev.matches.filter((m) => m.id !== matchId) }),
+        'Jadwal pertandingan dihapus dari Cloud.'
+      );
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch(`/api/admin/matches/${matchId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menghapus jadwal pertandingan.');
@@ -896,6 +1325,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Jadwal pertandingan dihapus.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menghapus jadwal di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus jadwal pertandingan.');
     }
   };
@@ -907,7 +1342,37 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       accRole === 'team'
         ? `Akun Tim ${teamMap.get(accTeamId)?.name ?? ''}`
         : accLabel.trim() || (accRole === 'ticketing' ? 'Petugas Tiketing' : 'Tim Statistik');
+
+    const saveAccountToCloud = async () => {
+      const cleanCode = accCode.trim();
+      if (cleanCode.length < 4 || cleanCode.length > 40) {
+        throw new Error('Kode akses harus 4–40 karakter.');
+      }
+      if (!onSyncAccessAccounts) {
+        throw new Error('Sinkronisasi akun Cloud belum terhubung.');
+      }
+      const existing = accounts.length > 0 ? accounts : await loadAccounts();
+      const newAcc: AdminAccountView = {
+        id: `acc-${Date.now()}`,
+        role: accRole,
+        label,
+        teamId: accRole === 'team' ? accTeamId : undefined,
+        displayCode: cleanCode,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = [...existing, newAcc];
+      await onSyncAccessAccounts(nextList);
+      setAccounts(nextList);
+      setAccCode('');
+      setAccLabel('');
+      showMsg(`Kode akses ${newAcc.displayCode} berhasil disimpan ke Cloud untuk ${newAcc.label}.`);
+    };
+
     try {
+      if (isCloudDirect) {
+        await saveAccountToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -918,6 +1383,10 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           accessCode: accCode,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && cloudConnected) {
+        await saveAccountToCloud();
+        return;
+      }
       const data = await safeReadJson<{
         error?: string;
         account?: { displayCode: string; label: string };
@@ -934,17 +1403,74 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         void onSyncAccessAccounts(nextList);
       }
     } catch (err) {
+      if (isApiUnavailableError(err) && cloudConnected) {
+        await saveAccountToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menyimpan kode akses ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat kode akses akun.');
     }
   };
 
   const handleAutoGenerateAccounts = async () => {
     if (!token) return;
+    const generateToCloud = async () => {
+      if (!onSyncAccessAccounts) {
+        throw new Error('Sinkronisasi akun Cloud belum terhubung.');
+      }
+      const existing = accounts.length > 0 ? accounts : await loadAccounts();
+      const nowIso = new Date().toISOString();
+      const randSuffix = () => Math.random().toString(36).slice(2, 6).toUpperCase();
+      const nextList: AdminAccountView[] = [...existing];
+      for (const t of state.teams) {
+        const hasTeamAcc = nextList.some((a) => a.role === 'team' && a.teamId === t.id);
+        if (!hasTeamAcc) {
+          nextList.push({
+            id: `acc-team-${t.id}`,
+            role: 'team',
+            teamId: t.id,
+            label: `Akun Tim ${t.name}`,
+            displayCode: `${t.shortName}-${randSuffix()}`,
+            updatedAt: nowIso,
+          });
+        }
+      }
+      if (!nextList.some((a) => a.role === 'ticketing')) {
+        nextList.push({
+          id: `acc-tiket-${Date.now()}`,
+          role: 'ticketing',
+          label: 'Petugas Tiketing CFL',
+          displayCode: `TIKET-${randSuffix()}`,
+          updatedAt: nowIso,
+        });
+      }
+      if (!nextList.some((a) => a.role === 'stats')) {
+        nextList.push({
+          id: `acc-stats-${Date.now() + 1}`,
+          role: 'stats',
+          label: 'Tim Statistik CFL',
+          displayCode: `STATS-${randSuffix()}`,
+          updatedAt: nowIso,
+        });
+      }
+      await onSyncAccessAccounts(nextList);
+      setAccounts(nextList);
+      showMsg('Kode akses otomatis untuk semua tim, petugas tiketing, dan tim statistik telah disimpan ke Cloud.');
+    };
     try {
+      if (isCloudDirect) {
+        await generateToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/accounts/auto-generate', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && cloudConnected) {
+        await generateToCloud();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; accounts?: AdminAccountView[] }>(res);
       if (!res.ok) {
         setErrorMsg(data.error || 'Gagal membuat kode akses otomatis.');
@@ -957,17 +1483,40 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         void onSyncAccessAccounts(nextList);
       }
     } catch (err) {
+      if (isApiUnavailableError(err) && cloudConnected) {
+        await generateToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal membuat akun di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat kode akses otomatis.');
     }
   };
 
   const handleDeleteAccount = async (id: string) => {
     if (!token) return;
+    const deleteFromCloud = async () => {
+      if (!onSyncAccessAccounts) {
+        throw new Error('Sinkronisasi akun Cloud belum terhubung.');
+      }
+      const nextList = accounts.filter((a) => a.id !== id);
+      await onSyncAccessAccounts(nextList);
+      setAccounts(nextList);
+      showMsg('Akun akses dihapus dari Cloud Database.');
+    };
     try {
+      if (isCloudDirect) {
+        await deleteFromCloud();
+        return;
+      }
       const res = await fetch(`/api/admin/accounts/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && cloudConnected) {
+        await deleteFromCloud();
+        return;
+      }
       if (!res.ok) {
         const errData = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(errData.error || 'Gagal menghapus akun akses.');
@@ -982,12 +1531,22 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         void onSyncAccessAccounts(nextList);
       }
     } catch (err) {
+      if (isApiUnavailableError(err) && cloudConnected) {
+        await deleteFromCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menghapus akun di Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus akun akses.');
     }
   };
 
   const handleGenerateAiFlyer = async () => {
     if (!token) return;
+    if (isCloudDirect) {
+      setErrorMsg('Pembuatan konsep flyer AI membutuhkan server API aktif.');
+      return;
+    }
     setFlyerLoading(true);
     setErrorMsg(null);
     try {
@@ -1024,12 +1583,39 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleAddGallery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !galImage) return;
+    const saveToCloud = async () => {
+      const nowIso = new Date().toISOString();
+      const newItem = {
+        id: `gal-${Date.now()}`,
+        title: galTitle.trim() || 'Dokumentasi CFL',
+        dayLabel: galDay.trim() || 'Matchday',
+        imageUrl: galImage,
+        caption: galCaption.trim(),
+        photographer: 'Panitia CFL',
+        createdAt: nowIso,
+      };
+      await commitCloudPatch(
+        (prev) => ({ ...prev, gallery: [newItem, ...prev.gallery] }),
+        'Foto dokumentasi ditambahkan ke galeri publik di Cloud.'
+      );
+      setGalTitle('');
+      setGalCaption('');
+      setGalImage('');
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/gallery', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ title: galTitle, dayLabel: galDay, imageUrl: galImage, caption: galCaption }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal menambahkan foto dokumentasi.');
@@ -1041,6 +1627,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Foto dokumentasi ditambahkan ke galeri publik.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal menambah galeri ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menambahkan foto dokumentasi.');
     }
   };
@@ -1048,12 +1640,36 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const handleSendNotif = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const saveToCloud = async () => {
+      const newNotif = {
+        id: `notif-${Date.now()}`,
+        teamId: notifTeam || 'ALL',
+        title: notifTitle.trim() || 'Pengumuman Resmi',
+        message: notifMsg.trim(),
+        type: 'admin' as const,
+        createdAt: new Date().toISOString(),
+      };
+      await commitCloudPatch(
+        (prev) => ({ ...prev, notifications: [newNotif, ...prev.notifications] }),
+        'Notifikasi resmi dikirim ke portal tim via Cloud.'
+      );
+      setNotifTitle('');
+      setNotifMsg('');
+    };
     try {
+      if (isCloudDirect) {
+        await saveToCloud();
+        return;
+      }
       const res = await fetch('/api/admin/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ teamId: notifTeam, title: notifTitle, message: notifMsg, type: 'admin' }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await saveToCloud();
+        return;
+      }
       if (!res.ok) {
         const data = await safeReadJson<{ error?: string }>(res).catch(() => ({ error: undefined }));
         setErrorMsg(data.error || 'Gagal mengirim notifikasi.');
@@ -1064,6 +1680,12 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
       showMsg('Notifikasi resmi dikirim ke portal tim.');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        await saveToCloud().catch((e2) =>
+          setErrorMsg(e2 instanceof Error ? e2.message : 'Gagal mengirim notifikasi ke Cloud.')
+        );
+        return;
+      }
       setErrorMsg(err instanceof Error ? err.message : 'Gagal mengirim notifikasi.');
     }
   };
