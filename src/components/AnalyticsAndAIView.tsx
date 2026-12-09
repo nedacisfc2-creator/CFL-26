@@ -45,12 +45,17 @@ import {
   subscribeDriveAuthChange,
   uploadAnalysisVideoToDrive,
 } from '../services/googleDrive';
-import { CLOUD_ADMIN_TOKEN, safeReadJson } from '../utils/api';
+import {
+  CLOUD_ADMIN_TOKEN,
+  isApiUnavailableError,
+  safeReadJson,
+} from '../utils/api';
 
 interface AnalyticsAndAIViewProps {
   state: PublicTournamentState;
   session: AuthSession | null;
   token: string | null;
+  cloudConnected?: boolean;
   onOpenLogin: () => void;
   onRefreshState: () => void;
   onCloudSaveState?: (nextState: PublicTournamentState) => Promise<void>;
@@ -78,6 +83,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
   state,
   session,
   token,
+  cloudConnected,
   onOpenLogin,
   onRefreshState,
   onCloudSaveState,
@@ -263,6 +269,9 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
   const handleArchiveVideoRecord = useCallback(
     async (record: VideoAnalysisRecord) => {
+      const canUseCloudFallback = Boolean(
+        onCloudSaveState && (token === CLOUD_ADMIN_TOKEN || cloudConnected)
+      );
       if (token === CLOUD_ADMIN_TOKEN && onCloudSaveState) {
         const nextList = [record, ...(state.videoAnalyses ?? [])];
         await onCloudSaveState({
@@ -271,21 +280,46 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         });
         return;
       }
-      const res = await fetch('/api/video-analyses', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(record),
-      });
-      const data = await safeReadJson<{ error?: string }>(res);
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal menyimpan arsip video analisis.');
+      try {
+        const res = await fetch('/api/video-analyses', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(record),
+        });
+        if ((res.status === 404 || res.status >= 502) && canUseCloudFallback && onCloudSaveState) {
+          const nextList = [record, ...(state.videoAnalyses ?? [])];
+          await onCloudSaveState({
+            ...state,
+            videoAnalyses: nextList,
+          });
+          return;
+        }
+        if (res.status === 404) {
+          throw new Error(
+            'File berhasil tersimpan di Google Drive Anda. Untuk menyinkronkan ke daftar arsip turnamen dari URL ini, masuk sebagai Admin Cloud atau buka melalui URL server utama.'
+          );
+        }
+        const data = await safeReadJson<{ error?: string }>(res);
+        if (!res.ok) {
+          throw new Error(data.error || 'Gagal menyimpan arsip video analisis.');
+        }
+        onRefreshState();
+      } catch (err) {
+        if (isApiUnavailableError(err) && canUseCloudFallback && onCloudSaveState) {
+          const nextList = [record, ...(state.videoAnalyses ?? [])];
+          await onCloudSaveState({
+            ...state,
+            videoAnalyses: nextList,
+          });
+          return;
+        }
+        throw err;
       }
-      onRefreshState();
     },
-    [onCloudSaveState, onRefreshState, state, token]
+    [cloudConnected, onCloudSaveState, onRefreshState, state, token]
   );
 
   const handleCloudUpdateVideoRecord = useCallback(
@@ -1188,6 +1222,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           selectedMatchId={resolvedAiMatchId}
           session={session}
           token={token}
+          cloudConnected={cloudConnected}
           onRefreshState={onRefreshState}
           onCloudUpdateRecord={handleCloudUpdateVideoRecord}
           onCloudDeleteRecord={handleCloudDeleteVideoRecord}

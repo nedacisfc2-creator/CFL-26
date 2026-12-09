@@ -3,11 +3,12 @@ import {
   clearInMemoryDriveSession,
   getInMemoryDriveProfile,
   getInMemoryDriveToken,
-  signInForDriveAccess,
+  signInForDriveAccess as rawSignInForDriveAccess,
   subscribeDriveAuthChange,
   type DriveAuthProfile,
 } from '../firebase';
 import type { MatchAIAnalysis } from '../types';
+import { isApiUnavailableError, isCloudDirectToken, safeReadJson } from '../utils/api';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
@@ -43,11 +44,147 @@ export interface DriveUploadResult {
   accountName: string;
 }
 
+export interface ServerDriveStatus {
+  connected: boolean;
+  accountType: 'admin' | 'linked' | null;
+  accountName: string | null;
+  folderId: string | null;
+  connectedAt?: string | null;
+  archiveCount?: number;
+  serverBridged: boolean;
+}
+
+let cachedServerDriveStatus: ServerDriveStatus | null = null;
+
+export function getCachedServerDriveStatus(): ServerDriveStatus | null {
+  return cachedServerDriveStatus;
+}
+
+export async function syncDriveConnectionWithServer(): Promise<ServerDriveStatus | null> {
+  const token = getInMemoryDriveToken();
+  const profile = getInMemoryDriveProfile();
+  if (!token || !profile) return null;
+
+  try {
+    const res = await fetch('/api/drive/connect', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Google-Drive-Token': token,
+      },
+      body: JSON.stringify({
+        email: profile.email,
+        displayName: profile.displayName,
+        accountType: profile.accountType,
+      }),
+    });
+    if (res.status === 404 || res.status >= 502) {
+      cachedServerDriveStatus = {
+        connected: true,
+        accountType: profile.accountType,
+        accountName: profile.displayName,
+        folderId: null,
+        serverBridged: false,
+      };
+      return cachedServerDriveStatus;
+    }
+    const data = await safeReadJson<{
+      connected?: boolean;
+      accountType?: 'admin' | 'linked';
+      accountName?: string;
+      folderId?: string | null;
+      archiveCount?: number;
+      error?: string;
+    }>(res);
+    if (!res.ok) {
+      if (res.status === 401) {
+        clearInMemoryDriveSession();
+        cachedServerDriveStatus = null;
+        throw new Error(data.error || 'Sesi Google Drive tidak valid.');
+      }
+      throw new Error(data.error || 'Gagal menghubungkan akun Google Drive dengan server.');
+    }
+    cachedServerDriveStatus = {
+      connected: Boolean(data.connected ?? true),
+      accountType: data.accountType ?? profile.accountType,
+      accountName: data.accountName ?? profile.displayName,
+      folderId: data.folderId ?? null,
+      archiveCount: data.archiveCount,
+      serverBridged: true,
+    };
+    return cachedServerDriveStatus;
+  } catch (err) {
+    if (isApiUnavailableError(err)) {
+      cachedServerDriveStatus = {
+        connected: true,
+        accountType: profile.accountType,
+        accountName: profile.displayName,
+        folderId: null,
+        serverBridged: false,
+      };
+      return cachedServerDriveStatus;
+    }
+    throw err;
+  }
+}
+
+export async function getServerDriveStatus(): Promise<ServerDriveStatus | null> {
+  try {
+    const res = await fetch('/api/drive/status');
+    if (res.status === 404 || res.status >= 502 || !res.ok) {
+      return cachedServerDriveStatus;
+    }
+    const data = await safeReadJson<{
+      connected?: boolean;
+      accountType?: 'admin' | 'linked' | null;
+      accountName?: string | null;
+      folderId?: string | null;
+      connectedAt?: string | null;
+      archiveCount?: number;
+    }>(res);
+    cachedServerDriveStatus = {
+      connected: Boolean(data.connected),
+      accountType: data.accountType ?? null,
+      accountName: data.accountName ?? null,
+      folderId: data.folderId ?? null,
+      connectedAt: data.connectedAt ?? null,
+      archiveCount: data.archiveCount,
+      serverBridged: true,
+    };
+    return cachedServerDriveStatus;
+  } catch {
+    return cachedServerDriveStatus;
+  }
+}
+
+export async function disconnectDriveWithServer(): Promise<void> {
+  clearInMemoryDriveSession();
+  cachedServerDriveStatus = null;
+  try {
+    await fetch('/api/drive/disconnect', { method: 'POST' });
+  } catch {
+    // Ignore when static fallback host does not serve /api
+  }
+}
+
+export async function signInForDriveAccess(options?: {
+  linkAlternativeAccount?: boolean;
+}): Promise<{ token: string; profile: DriveAuthProfile; serverBridged: boolean }> {
+  const result = await rawSignInForDriveAccess(options);
+  let serverBridged = false;
+  try {
+    const srv = await syncDriveConnectionWithServer();
+    serverBridged = Boolean(srv?.serverBridged);
+  } catch {
+    // Keep client session even if server sync is optional/disabled
+  }
+  return { ...result, serverBridged };
+}
+
 export {
   clearInMemoryDriveSession,
   getInMemoryDriveProfile,
   getInMemoryDriveToken,
-  signInForDriveAccess,
   subscribeDriveAuthChange,
   type DriveAuthProfile,
 };
@@ -132,9 +269,55 @@ export async function uploadAnalysisVideoToDrive(params: {
   sharePublicly?: boolean;
 }): Promise<DriveUploadResult> {
   const { token, profile } = requireDriveAccess();
+  const safeMime = params.blob.type || 'video/webm';
+
+  // Prefer server-bridged upload (/api/drive/upload) when blob fits cleanly (< 22MB); fallback to direct Drive API on 404/unavailable
+  if (params.blob.size <= 22 * 1024 * 1024) {
+    try {
+      const serverRes = await fetch('/api/drive/upload', {
+        method: 'POST',
+        headers: {
+          'Content-Type': safeMime,
+          'X-Google-Drive-Token': token,
+          'X-Drive-File-Name': encodeURIComponent(params.fileName),
+          'X-Drive-Mime-Type': encodeURIComponent(safeMime),
+          'X-Drive-Description': encodeURIComponent(params.description.slice(0, 1200)),
+          'X-Drive-Share-Public': params.sharePublicly ? 'true' : 'false',
+        },
+        body: params.blob,
+      });
+
+      if (serverRes.ok) {
+        const uploaded = await safeReadJson<DriveUploadResult>(serverRes);
+        if (uploaded.fileId) {
+          return uploaded;
+        }
+      } else if (serverRes.status === 401) {
+        const errData = await safeReadJson<{ error?: string }>(serverRes).catch(() => ({
+          error: undefined,
+        }));
+        clearInMemoryDriveSession();
+        throw new Error(
+          errData.error || 'Sesi akses Google Drive telah berakhir. Silakan hubungkan ulang akun Google Drive.'
+        );
+      } else if (serverRes.status !== 404 && serverRes.status !== 413 && serverRes.status < 502) {
+        const errData = await safeReadJson<{ error?: string }>(serverRes).catch(() => ({
+          error: undefined,
+        }));
+        if (errData.error) {
+          throw new Error(errData.error);
+        }
+      }
+    } catch (srvErr) {
+      if (!isApiUnavailableError(srvErr)) {
+        throw srvErr;
+      }
+      // Fall back seamlessly to direct browser-to-Google-Drive upload when /api is unreachable or 404
+    }
+  }
+
   const folderId = await ensureAppDriveFolder(token);
 
-  const safeMime = params.blob.type || 'video/webm';
   const metadata: Record<string, unknown> = {
     name: params.fileName,
     description: params.description.slice(0, 1200),
@@ -309,9 +492,39 @@ export function buildScenarioReportBlob(params: {
 
 export async function setDriveFilePublicSharing(
   fileId: string,
-  enablePublicShare: boolean
+  enablePublicShare: boolean,
+  appToken?: string | null
 ): Promise<{ webViewLink: string; webContentLink: string; isShared: boolean }> {
   const { token } = requireDriveAccess();
+
+  if (appToken && !isCloudDirectToken(appToken)) {
+    try {
+      const srvRes = await fetch(`/api/drive/files/${encodeURIComponent(fileId)}/share`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${appToken}`,
+          'X-Google-Drive-Token': token,
+        },
+        body: JSON.stringify({ isShared: enablePublicShare }),
+      });
+      if (srvRes.ok) {
+        return await safeReadJson<{ webViewLink: string; webContentLink: string; isShared: boolean }>(
+          srvRes
+        );
+      }
+      if (srvRes.status !== 404 && srvRes.status < 502) {
+        const errData = await safeReadJson<{ error?: string }>(srvRes).catch(() => ({
+          error: undefined,
+        }));
+        if (errData.error) throw new Error(errData.error);
+      }
+    } catch (srvErr) {
+      if (!isApiUnavailableError(srvErr)) {
+        throw srvErr;
+      }
+    }
+  }
 
   if (enablePublicShare) {
     const permRes = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions`, {
@@ -379,8 +592,35 @@ export async function setDriveFilePublicSharing(
   };
 }
 
-export async function deleteDriveFile(fileId: string): Promise<void> {
+export async function deleteDriveFile(
+  fileId: string,
+  appToken?: string | null
+): Promise<void> {
   const { token } = requireDriveAccess();
+
+  if (appToken && !isCloudDirectToken(appToken)) {
+    try {
+      const srvRes = await fetch(`/api/drive/files/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${appToken}`,
+          'X-Google-Drive-Token': token,
+        },
+      });
+      if (srvRes.ok) return;
+      if (srvRes.status !== 404 && srvRes.status < 502) {
+        const errData = await safeReadJson<{ error?: string }>(srvRes).catch(() => ({
+          error: undefined,
+        }));
+        if (errData.error) throw new Error(errData.error);
+      }
+    } catch (srvErr) {
+      if (!isApiUnavailableError(srvErr)) {
+        throw srvErr;
+      }
+    }
+  }
+
   const res = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },

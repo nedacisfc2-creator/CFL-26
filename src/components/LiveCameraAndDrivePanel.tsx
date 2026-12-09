@@ -35,17 +35,22 @@ import type {
 import {
   clearInMemoryDriveSession,
   deleteDriveFile,
+  disconnectDriveWithServer,
   DRIVE_ENABLE_API_URL,
+  getCachedServerDriveStatus,
   getInMemoryDriveProfile,
   getInMemoryDriveToken,
+  getServerDriveStatus,
   isDriveApiDisabledMessage,
   setDriveFilePublicSharing,
   signInForDriveAccess,
   subscribeDriveAuthChange,
+  syncDriveConnectionWithServer,
   uploadAnalysisVideoToDrive,
   type DriveAuthProfile,
+  type ServerDriveStatus,
 } from '../services/googleDrive';
-import { CLOUD_ADMIN_TOKEN, safeReadJson } from '../utils/api';
+import { CLOUD_ADMIN_TOKEN, isApiUnavailableError, safeReadJson } from '../utils/api';
 import { GoogleDriveButton } from './GoogleDriveButton';
 
 interface GoogleDriveSyncCardProps {
@@ -67,19 +72,39 @@ export const GoogleDriveSyncCard: React.FC<GoogleDriveSyncCardProps> = ({
   const [driveProfile, setDriveProfile] = useState<DriveAuthProfile | null>(() =>
     getInMemoryDriveProfile()
   );
+  const [serverStatus, setServerStatus] = useState<ServerDriveStatus | null>(() =>
+    getCachedServerDriveStatus()
+  );
   const [driveAuthLoading, setDriveAuthLoading] = useState(false);
 
   useEffect(() => {
-    return subscribeDriveAuthChange(() => {
+    let active = true;
+    void getServerDriveStatus().then((st) => {
+      if (active && st) setServerStatus(st);
+    });
+    if (getInMemoryDriveToken()) {
+      void syncDriveConnectionWithServer()
+        .then((st) => {
+          if (active && st) setServerStatus(st);
+        })
+        .catch(() => {});
+    }
+    const unsub = subscribeDriveAuthChange(() => {
       setDriveToken(getInMemoryDriveToken());
       setDriveProfile(getInMemoryDriveProfile());
+      setServerStatus(getCachedServerDriveStatus());
     });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const handleConnect = async (linkAlternativeAccount: boolean) => {
     setDriveAuthLoading(true);
     try {
       const res = await signInForDriveAccess({ linkAlternativeAccount });
+      setServerStatus(getCachedServerDriveStatus());
       onConnected?.(res.profile);
     } catch (err) {
       onError?.(err instanceof Error ? err.message : 'Gagal menghubungkan akun Google Drive.');
@@ -98,13 +123,15 @@ export const GoogleDriveSyncCard: React.FC<GoogleDriveSyncCardProps> = ({
             <p className="text-[11px] text-slate-500 truncate">
               {driveToken && driveProfile
                 ? `${driveProfile.accountType === 'admin' ? 'Drive Admin' : 'Drive Tertaut'}: ${driveProfile.email}`
+                : serverStatus?.connected && serverStatus.accountName
+                ? `Server tersinkron (${serverStatus.accountName}) — klik masuk untuk unggah`
                 : 'Belum terhubung — aktif untuk Kamera Live, Unggah File & Skenario'}
             </p>
           </div>
         </div>
         {driveToken && (
           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-            Terhubung
+            {serverStatus?.serverBridged ? 'Server & Drive Aktif' : 'Drive Cloud Aktif'}
           </span>
         )}
       </div>
@@ -152,7 +179,10 @@ export const GoogleDriveSyncCard: React.FC<GoogleDriveSyncCardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => clearInMemoryDriveSession()}
+            onClick={() => {
+              clearInMemoryDriveSession();
+              void disconnectDriveWithServer();
+            }}
             className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-red-600 hover:border-red-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
           >
             <Unlink className="w-3 h-3" />
@@ -1313,6 +1343,7 @@ interface DriveVideoArchiveSectionProps {
   selectedMatchId: string;
   session: AuthSession | null;
   token: string | null;
+  cloudConnected?: boolean;
   onRefreshState: () => void;
   onCloudUpdateRecord?: (updated: VideoAnalysisRecord) => Promise<void>;
   onCloudDeleteRecord?: (recordId: string) => Promise<void>;
@@ -1325,6 +1356,7 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
   selectedMatchId,
   session,
   token,
+  cloudConnected,
   onRefreshState,
   onCloudUpdateRecord,
   onCloudDeleteRecord,
@@ -1377,12 +1409,15 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
   const executeConfirmedShare = async (record: VideoAnalysisRecord, nextShared: boolean) => {
     setBusyId(record.id);
     setActionError(null);
+    const canUseCloudFallback = Boolean(
+      onCloudUpdateRecord && (token === CLOUD_ADMIN_TOKEN || cloudConnected)
+    );
     try {
       let webViewLink = record.driveWebViewLink;
       let webContentLink = record.driveWebContentLink;
 
       if (record.driveFileId && getInMemoryDriveToken()) {
-        const res = await setDriveFilePublicSharing(record.driveFileId, nextShared);
+        const res = await setDriveFilePublicSharing(record.driveFileId, nextShared, token);
         webViewLink = res.webViewLink;
         webContentLink = res.webContentLink;
       } else if (record.driveFileId && !getInMemoryDriveToken()) {
@@ -1391,31 +1426,45 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
         );
       }
 
+      const updatedRecord: VideoAnalysisRecord = {
+        ...record,
+        isShared: nextShared,
+        isPublic: nextShared,
+        driveWebViewLink: webViewLink,
+        driveWebContentLink: webContentLink,
+        updatedAt: new Date().toISOString(),
+      };
+
       if (token === CLOUD_ADMIN_TOKEN && onCloudUpdateRecord) {
-        await onCloudUpdateRecord({
-          ...record,
-          isShared: nextShared,
-          isPublic: nextShared,
-          driveWebViewLink: webViewLink,
-          driveWebContentLink: webContentLink,
-          updatedAt: new Date().toISOString(),
-        });
+        await onCloudUpdateRecord(updatedRecord);
       } else {
-        const res = await fetch(`/api/video-analyses/${encodeURIComponent(record.id)}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            isShared: nextShared,
-            driveWebViewLink: webViewLink,
-            driveWebContentLink: webContentLink,
-          }),
-        });
-        const data = await safeReadJson<{ error?: string }>(res);
-        if (!res.ok) throw new Error(data.error || 'Gagal memperbarui status bagikan.');
-        onRefreshState();
+        try {
+          const res = await fetch(`/api/video-analyses/${encodeURIComponent(record.id)}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              isShared: nextShared,
+              driveWebViewLink: webViewLink,
+              driveWebContentLink: webContentLink,
+            }),
+          });
+          if ((res.status === 404 || res.status >= 502) && canUseCloudFallback && onCloudUpdateRecord) {
+            await onCloudUpdateRecord(updatedRecord);
+          } else {
+            const data = await safeReadJson<{ error?: string }>(res);
+            if (!res.ok) throw new Error(data.error || 'Gagal memperbarui status bagikan.');
+            onRefreshState();
+          }
+        } catch (apiErr) {
+          if (isApiUnavailableError(apiErr) && canUseCloudFallback && onCloudUpdateRecord) {
+            await onCloudUpdateRecord(updatedRecord);
+          } else {
+            throw apiErr;
+          }
+        }
       }
       setConfirmAction(null);
     } catch (err) {
@@ -1431,6 +1480,9 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
   ) => {
     setBusyId(record.id);
     setActionError(null);
+    const canUseCloudFallback = Boolean(
+      onCloudDeleteRecord && (token === CLOUD_ADMIN_TOKEN || cloudConnected)
+    );
     try {
       if (alsoDeleteDriveFile && record.driveFileId) {
         if (!getInMemoryDriveToken()) {
@@ -1438,19 +1490,31 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
             'Hubungkan Google Drive terlebih dahulu untuk menghapus file dari Google Drive.'
           );
         }
-        await deleteDriveFile(record.driveFileId);
+        await deleteDriveFile(record.driveFileId, token);
       }
 
       if (token === CLOUD_ADMIN_TOKEN && onCloudDeleteRecord) {
         await onCloudDeleteRecord(record.id);
       } else {
-        const res = await fetch(`/api/video-analyses/${encodeURIComponent(record.id)}`, {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await safeReadJson<{ error?: string }>(res);
-        if (!res.ok) throw new Error(data.error || 'Gagal menghapus arsip video.');
-        onRefreshState();
+        try {
+          const res = await fetch(`/api/video-analyses/${encodeURIComponent(record.id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if ((res.status === 404 || res.status >= 502) && canUseCloudFallback && onCloudDeleteRecord) {
+            await onCloudDeleteRecord(record.id);
+          } else {
+            const data = await safeReadJson<{ error?: string }>(res);
+            if (!res.ok) throw new Error(data.error || 'Gagal menghapus arsip video.');
+            onRefreshState();
+          }
+        } catch (apiErr) {
+          if (isApiUnavailableError(apiErr) && canUseCloudFallback && onCloudDeleteRecord) {
+            await onCloudDeleteRecord(record.id);
+          } else {
+            throw apiErr;
+          }
+        }
       }
       setConfirmAction(null);
     } catch (err) {

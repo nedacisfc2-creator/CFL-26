@@ -9,9 +9,14 @@ import { BarChart2, Calendar, Home, Image as ImageIcon, LogIn, Ticket, Users } f
 import {
   ADMIN_BOOTSTRAP_EMAIL,
   auth,
+  getInMemoryDriveToken,
   signInWithGooglePopup,
   signOutFirebase,
 } from './firebase';
+import {
+  disconnectDriveWithServer,
+  syncDriveConnectionWithServer,
+} from './services/googleDrive';
 import {
   loadAdminAccessAccountsFromFirestore,
   loadTournamentStateFromFirestore,
@@ -552,6 +557,9 @@ export default function App() {
     setCloudSyncing(true);
     try {
       const user = await signInWithGooglePopup();
+      if (getInMemoryDriveToken()) {
+        void syncDriveConnectionWithServer().catch(() => {});
+      }
       const idToken = await user.getIdToken();
 
       const fallbackCloudAdmin = async () => {
@@ -627,6 +635,7 @@ export default function App() {
     setToken(null);
     setSession(null);
     setActiveTab('home');
+    void disconnectDriveWithServer().catch(() => {});
     void signOutFirebase().catch(() => {});
   };
 
@@ -828,6 +837,7 @@ export default function App() {
             state={state}
             session={session}
             token={token}
+            cloudConnected={isVerifiedAdmin}
             onOpenLogin={() => setAuthModalOpen(true)}
             onRefreshState={fetchState}
             onCloudSaveState={handleCloudAdminSaveState}

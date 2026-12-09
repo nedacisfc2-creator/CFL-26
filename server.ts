@@ -53,12 +53,21 @@ interface StoredAccessAccount {
   updatedAt: string;
 }
 
+interface ServerDriveConnection {
+  connected: boolean;
+  accountType: 'admin' | 'linked';
+  accountLabel: string;
+  folderId: string | null;
+  connectedAt: string;
+}
+
 interface FullDatabase {
   state: PublicTournamentState;
   adminAuth: StoredCredential | null;
   accessAccounts: StoredAccessAccount[];
   hasLocalMutations?: boolean;
   hasCloudPrivateTickets?: boolean;
+  driveConnection?: ServerDriveConnection | null;
 }
 
 function hashCode(code: string, existingSalt?: string): { hash: string; salt: string } {
@@ -329,6 +338,159 @@ function getAiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+class GeminiRouteError extends Error {
+  httpStatus: number;
+  constructor(httpStatus: number, message: string) {
+    super(message);
+    this.httpStatus = httpStatus;
+  }
+}
+
+function parseGeminiErrorInfo(err: unknown): {
+  httpStatus: number;
+  message: string;
+  retryable: boolean;
+} {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  let parsedCode: number | undefined;
+  let parsedStatus = '';
+  let parsedMessage = raw;
+
+  try {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      const obj = JSON.parse(trimmed) as {
+        error?: { code?: number; message?: string; status?: string };
+      };
+      if (obj?.error) {
+        parsedCode = obj.error.code;
+        parsedStatus = String(obj.error.status || '');
+        parsedMessage = String(obj.error.message || raw);
+      }
+    }
+  } catch {
+    // ignore JSON parse failure
+  }
+
+  const errStatus =
+    typeof (err as { status?: number })?.status === 'number'
+      ? (err as { status: number }).status
+      : parsedCode;
+  const upper = `${parsedStatus} ${parsedMessage} ${raw}`.toUpperCase();
+
+  if (upper.includes('API_KEY_INVALID') || upper.includes('PERMISSION_DENIED') || errStatus === 403) {
+    return {
+      httpStatus: errStatus === 403 ? 403 : 400,
+      message:
+        'API Key Gemini belum valid atau tidak memiliki izin. Periksa kunci API Anda di Settings > Secrets.',
+      retryable: false,
+    };
+  }
+  if (
+    errStatus === 429 ||
+    upper.includes('RESOURCE_EXHAUSTED') ||
+    upper.includes('QUOTA') ||
+    upper.includes('RATE_LIMIT')
+  ) {
+    return {
+      httpStatus: 429,
+      message:
+        'Batas permintaan AI sementara tercapai (429). Tunggu beberapa detik lalu coba kembali, atau gunakan API key berbayar di Settings > Secrets.',
+      retryable: true,
+    };
+  }
+  if (
+    errStatus === 503 ||
+    errStatus === 502 ||
+    errStatus === 500 ||
+    upper.includes('UNAVAILABLE') ||
+    upper.includes('HIGH DEMAND') ||
+    upper.includes('OVERLOADED') ||
+    upper.includes('TRY AGAIN LATER') ||
+    upper.includes('ECONNRESET') ||
+    upper.includes('ETIMEDOUT') ||
+    upper.includes('FETCH FAILED')
+  ) {
+    return {
+      httpStatus: 503,
+      message:
+        'Server AI Gemini sedang mengalami lonjakan trafik sementara (503). Sistem sudah mencoba model cadangan; silakan coba kembali beberapa saat lagi.',
+      retryable: true,
+    };
+  }
+  if (errStatus === 404 || upper.includes('NOT_FOUND')) {
+    return {
+      httpStatus: 404,
+      message: 'Model AI yang diminta tidak tersedia saat ini. Silakan coba kembali.',
+      retryable: false,
+    };
+  }
+  return {
+    httpStatus: 500,
+    message: parsedMessage || 'Gagal menghubungi layanan AI Gemini.',
+    retryable: false,
+  };
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateGeminiWithResilience(
+  ai: GoogleGenAI,
+  opts: {
+    contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'];
+    config: Record<string, unknown>;
+    fastLive?: boolean;
+  }
+) {
+  const modelsToTry: Array<{ model: string; retries: number; baseDelayMs: number; stripThinking: boolean }> =
+    opts.fastLive
+      ? [
+          { model: 'gemini-4-hydrogen', retries: 1, baseDelayMs: 650, stripThinking: false },
+          { model: 'gemini-3.1-flash-lite', retries: 1, baseDelayMs: 900, stripThinking: true },
+        ]
+      : [
+          { model: 'gemini-4-hydrogen', retries: 2, baseDelayMs: 850, stripThinking: false },
+          { model: 'gemini-3.1-flash-lite', retries: 2, baseDelayMs: 1100, stripThinking: true },
+        ];
+
+  let lastErrorInfo: { httpStatus: number; message: string; retryable: boolean } | null = null;
+
+  for (const plan of modelsToTry) {
+    const configToSend = { ...opts.config };
+    if (plan.stripThinking && 'thinkingConfig' in configToSend) {
+      delete configToSend.thinkingConfig;
+    }
+
+    for (let attempt = 0; attempt <= plan.retries; attempt++) {
+      try {
+        return await ai.models.generateContent({
+          model: plan.model,
+          contents: opts.contents,
+          config: configToSend,
+        });
+      } catch (err) {
+        const info = parseGeminiErrorInfo(err);
+        lastErrorInfo = info;
+        if (!info.retryable) {
+          throw new GeminiRouteError(info.httpStatus, info.message);
+        }
+        if (attempt < plan.retries) {
+          const jitter = Math.round(Math.random() * 250);
+          await waitMs(plan.baseDelayMs * (attempt + 1) + jitter);
+        }
+      }
+    }
+  }
+
+  throw new GeminiRouteError(
+    lastErrorInfo?.httpStatus || 503,
+    lastErrorInfo?.message ||
+      'Server AI sedang mengalami lonjakan permintaan sementara (503). Silakan coba lagi sebentar.'
+  );
 }
 
 function recalculatePlayerStatsFromMatches(): void {
@@ -1213,8 +1375,8 @@ ${priorList ? `- Catatan Detik Sebelumnya: ${priorList}` : ''}
 
 Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/gerakan yang terlihat (atau situasi lapangan/area yang disorot kamera jika belum ada aksi laga), serta 1 catatan taktik singkat untuk pelatih.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateGeminiWithResilience(ai, {
+        fastLive: true,
         contents: {
           parts: [
             {
@@ -1283,8 +1445,12 @@ Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/geraka
 
       res.json({ caption });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menganalisis frame kamera live.';
-      res.status(500).json({ error: msg });
+      if (err instanceof GeminiRouteError) {
+        res.status(err.httpStatus).json({ error: err.message });
+        return;
+      }
+      const info = parseGeminiErrorInfo(err);
+      res.status(info.httpStatus).json({ error: info.message });
     }
   });
 
@@ -1359,8 +1525,8 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
       }
       parts.push({ text: contextText });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateGeminiWithResilience(ai, {
+        fastLive: false,
         contents: { parts },
         config: {
           responseMimeType: 'application/json',
@@ -1436,8 +1602,12 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
 
       res.json({ analysis: fullAnalysis });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menjalankan analisis AI.';
-      res.status(500).json({ error: msg });
+      if (err instanceof GeminiRouteError) {
+        res.status(err.httpStatus).json({ error: err.message });
+        return;
+      }
+      const info = parseGeminiErrorInfo(err);
+      res.status(info.httpStatus).json({ error: info.message });
     }
   });
 
@@ -1576,6 +1746,408 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
     db.state.videoAnalyses = list;
     broadcastState();
     res.json({ ok: true });
+  });
+
+  // ==================== GOOGLE DRIVE SERVER BRIDGE ROUTES ====================
+  const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+  const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
+  const DRIVE_FOLDER_NAME = 'FutsalPro CFL - Analisis Video AI';
+
+  function extractDriveToken(req: express.Request): string | null {
+    const headerVal = req.headers['x-google-drive-token'];
+    if (typeof headerVal === 'string' && headerVal.trim().length > 10) {
+      return headerVal.trim();
+    }
+    return null;
+  }
+
+  async function parseDriveUpstreamError(upstreamRes: Response): Promise<string> {
+    if (upstreamRes.status === 401) {
+      return 'Sesi akses Google Drive telah berakhir. Silakan hubungkan ulang akun Google Drive.';
+    }
+    try {
+      const data = (await upstreamRes.json()) as { error?: { message?: string } };
+      const rawMsg = data?.error?.message || '';
+      if (
+        rawMsg.includes('has not been used in project') ||
+        rawMsg.includes('it is disabled') ||
+        rawMsg.includes('accessNotConfigured')
+      ) {
+        return 'Google Drive API belum diaktifkan pada proyek Google Cloud (685794288647). Aktifkan Google Drive API, tunggu 1-2 menit, lalu coba sinkronkan ulang.';
+      }
+      if (rawMsg) return rawMsg;
+    } catch {
+      // ignore non-JSON body
+    }
+    return `Permintaan Google Drive gagal (HTTP ${upstreamRes.status}).`;
+  }
+
+  async function ensureServerDriveFolder(driveToken: string): Promise<string | null> {
+    const q = `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+    const listRes = await fetch(
+      `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`,
+      { headers: { Authorization: `Bearer ${driveToken}` } }
+    );
+    if (!listRes.ok) {
+      if (listRes.status === 401 || listRes.status === 403) {
+        throw new Error(await parseDriveUpstreamError(listRes));
+      }
+      return null;
+    }
+    const listJson = (await listRes.json()) as { files?: { id: string; name: string }[] };
+    if (listJson.files && listJson.files.length > 0) {
+      return listJson.files[0].id;
+    }
+
+    const createRes = await fetch(`${DRIVE_API_BASE}/files?fields=id,name`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${driveToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: DRIVE_FOLDER_NAME,
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    });
+    if (!createRes.ok) {
+      if (createRes.status === 401 || createRes.status === 403) {
+        throw new Error(await parseDriveUpstreamError(createRes));
+      }
+      return null;
+    }
+    const created = (await createRes.json()) as { id?: string };
+    return created.id ?? null;
+  }
+
+  async function updateServerDriveSharing(
+    driveToken: string,
+    fileId: string,
+    enablePublicShare: boolean
+  ): Promise<{ webViewLink: string; webContentLink: string; isShared: boolean }> {
+    if (enablePublicShare) {
+      const permRes = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${driveToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' }),
+      });
+      if (!permRes.ok) {
+        throw new Error(await parseDriveUpstreamError(permRes));
+      }
+    } else {
+      const listPermRes = await fetch(
+        `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions?fields=permissions(id,type,role)`,
+        { headers: { Authorization: `Bearer ${driveToken}` } }
+      );
+      if (!listPermRes.ok) {
+        throw new Error(await parseDriveUpstreamError(listPermRes));
+      }
+      const permJson = (await listPermRes.json()) as {
+        permissions?: { id: string; type: string; role: string }[];
+      };
+      for (const p of permJson.permissions ?? []) {
+        if (p.type === 'anyone') {
+          const delRes = await fetch(
+            `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(p.id)}`,
+            {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${driveToken}` },
+            }
+          );
+          if (!delRes.ok && delRes.status !== 404) {
+            throw new Error(await parseDriveUpstreamError(delRes));
+          }
+        }
+      }
+    }
+
+    const metaRes = await fetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=id,webViewLink,webContentLink`,
+      { headers: { Authorization: `Bearer ${driveToken}` } }
+    );
+    if (!metaRes.ok) {
+      return {
+        webViewLink: `https://drive.google.com/file/d/${fileId}/view`,
+        webContentLink: `https://drive.google.com/uc?export=download&id=${fileId}`,
+        isShared: enablePublicShare,
+      };
+    }
+    const meta = (await metaRes.json()) as { webViewLink?: string; webContentLink?: string };
+    return {
+      webViewLink: meta.webViewLink || `https://drive.google.com/file/d/${fileId}/view`,
+      webContentLink: meta.webContentLink || `https://drive.google.com/uc?export=download&id=${fileId}`,
+      isShared: enablePublicShare,
+    };
+  }
+
+  app.get('/api/drive/status', (_req, res) => {
+    const conn = db.driveConnection ?? null;
+    res.json({
+      connected: Boolean(conn?.connected),
+      accountType: conn?.accountType ?? null,
+      accountName: conn?.accountLabel ?? null,
+      folderId: conn?.folderId ?? null,
+      connectedAt: conn?.connectedAt ?? null,
+      archiveCount: Array.isArray(db.state.videoAnalyses) ? db.state.videoAnalyses.length : 0,
+    });
+  });
+
+  app.post('/api/drive/connect', async (req, res) => {
+    const driveToken = extractDriveToken(req);
+    if (!driveToken) {
+      res.status(401).json({ error: 'Token akses Google Drive tidak disertakan.' });
+      return;
+    }
+    try {
+      const adminEmail = (process.env.FIREBASE_ADMIN_EMAIL || 'ciamisfutsalleague@gmail.com')
+        .toLowerCase()
+        .trim();
+      const aboutRes = await fetch(`${DRIVE_API_BASE}/about?fields=user(emailAddress,displayName)`, {
+        headers: { Authorization: `Bearer ${driveToken}` },
+      });
+
+      let accountEmail = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      let displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+
+      if (aboutRes.ok) {
+        const about = (await aboutRes.json()) as {
+          user?: { emailAddress?: string; displayName?: string };
+        };
+        if (about.user?.emailAddress) accountEmail = about.user.emailAddress.trim();
+        if (about.user?.displayName) displayName = about.user.displayName.trim();
+      } else if (aboutRes.status === 401) {
+        res.status(401).json({ error: await parseDriveUpstreamError(aboutRes) });
+        return;
+      }
+
+      let folderId: string | null = null;
+      try {
+        folderId = await ensureServerDriveFolder(driveToken);
+      } catch (folderErr) {
+        // Connect status still succeeds even if Drive API enable check happens on upload
+        console.warn('Drive folder verify notice:', folderErr);
+      }
+
+      const isAdminEmail = accountEmail.toLowerCase() === adminEmail;
+      const accountType: 'admin' | 'linked' =
+        req.body?.accountType === 'linked' && !isAdminEmail
+          ? 'linked'
+          : isAdminEmail
+          ? 'admin'
+          : 'linked';
+      const safeName = (displayName || accountEmail.split('@')[0] || 'CFL')
+        .replace(/@/g, ' ')
+        .trim()
+        .slice(0, 60);
+      const accountLabel =
+        accountType === 'admin'
+          ? `Google Drive Admin (${safeName || 'CFL'})`
+          : `Google Drive Tertaut (${safeName || 'Alternatif'})`;
+
+      db.driveConnection = {
+        connected: true,
+        accountType,
+        accountLabel,
+        folderId,
+        connectedAt: new Date().toISOString(),
+      };
+      saveDatabase(db);
+
+      res.json({
+        connected: true,
+        accountType,
+        accountName: accountLabel,
+        folderId,
+        archiveCount: Array.isArray(db.state.videoAnalyses) ? db.state.videoAnalyses.length : 0,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal menghubungkan akun Google Drive dengan server.',
+      });
+    }
+  });
+
+  app.post('/api/drive/disconnect', (_req, res) => {
+    db.driveConnection = null;
+    saveDatabase(db);
+    res.json({ ok: true, connected: false });
+  });
+
+  app.post(
+    '/api/drive/upload',
+    express.raw({ type: '*/*', limit: '25mb' }),
+    async (req, res) => {
+      const driveToken = extractDriveToken(req);
+      if (!driveToken) {
+        res.status(401).json({ error: 'Token akses Google Drive tidak tersedia.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({ error: 'File video/laporan yang dikirim kosong.' });
+        return;
+      }
+      try {
+        const decodeHeader = (val: unknown, fb: string) => {
+          if (typeof val !== 'string' || !val) return fb;
+          try {
+            return decodeURIComponent(val);
+          } catch {
+            return val;
+          }
+        };
+
+        const fileName = decodeHeader(req.headers['x-drive-file-name'], `CFL_AI_${Date.now()}.webm`).slice(
+          0,
+          180
+        );
+        const mimeType = decodeHeader(req.headers['x-drive-mime-type'], 'video/webm').slice(0, 100);
+        const description = decodeHeader(req.headers['x-drive-description'], '').slice(0, 1200);
+        const sharePublicly = req.headers['x-drive-share-public'] === 'true';
+
+        const folderId = await ensureServerDriveFolder(driveToken);
+        const metadata: Record<string, unknown> = {
+          name: fileName,
+          description,
+          mimeType,
+        };
+        if (folderId) {
+          metadata.parents = [folderId];
+        }
+
+        const boundary = `cfl_srv_boundary_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const preamble = Buffer.from(
+          `--${boundary}\r\n` +
+            'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+            `${JSON.stringify(metadata)}\r\n` +
+            `--${boundary}\r\n` +
+            `Content-Type: ${mimeType}\r\n\r\n`,
+          'utf8'
+        );
+        const epilogue = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+        const multipartBody = Buffer.concat([preamble, req.body, epilogue]);
+
+        const uploadRes = await fetch(
+          `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,size,webViewLink,webContentLink`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${driveToken}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`,
+              'Content-Length': String(multipartBody.length),
+            },
+            body: multipartBody,
+          }
+        );
+
+        if (!uploadRes.ok) {
+          res.status(uploadRes.status).json({ error: await parseDriveUpstreamError(uploadRes) });
+          return;
+        }
+
+        const uploaded = (await uploadRes.json()) as {
+          id: string;
+          name?: string;
+          mimeType?: string;
+          size?: string;
+          webViewLink?: string;
+          webContentLink?: string;
+        };
+
+        let webViewLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+        let webContentLink =
+          uploaded.webContentLink || `https://drive.google.com/uc?export=download&id=${uploaded.id}`;
+
+        if (sharePublicly) {
+          try {
+            const shared = await updateServerDriveSharing(driveToken, uploaded.id, true);
+            webViewLink = shared.webViewLink;
+            webContentLink = shared.webContentLink;
+          } catch {
+            // keep uploaded file even if share permission needs retry
+          }
+        }
+
+        const accountType = db.driveConnection?.accountType ?? 'admin';
+        const accountName = db.driveConnection?.accountLabel ?? 'Google Drive Terhubung';
+
+        res.json({
+          fileId: uploaded.id,
+          fileName: uploaded.name || fileName,
+          mimeType: uploaded.mimeType || mimeType,
+          sizeBytes: Number(uploaded.size) || req.body.length,
+          webViewLink,
+          webContentLink,
+          accountType,
+          accountName,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Gagal mengunggah file ke Google Drive melalui server.',
+        });
+      }
+    }
+  );
+
+  app.patch('/api/drive/files/:fileId/share', requireRole(['admin']), async (req, res) => {
+    const driveToken = extractDriveToken(req);
+    if (!driveToken) {
+      res.status(401).json({ error: 'Hubungkan akun Google Drive terlebih dahulu.' });
+      return;
+    }
+    const { fileId } = req.params;
+    const enablePublicShare = Boolean(req.body?.isShared);
+    try {
+      const shared = await updateServerDriveSharing(driveToken, fileId, enablePublicShare);
+      const list = db.state.videoAnalyses ?? [];
+      const matching = list.find((v) => v.driveFileId === fileId);
+      if (matching) {
+        matching.isShared = shared.isShared;
+        matching.isPublic = shared.isShared;
+        matching.driveWebViewLink = shared.webViewLink;
+        matching.driveWebContentLink = shared.webContentLink;
+        matching.updatedAt = new Date().toISOString();
+        broadcastState();
+      }
+      res.json(shared);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal memperbarui status bagikan di Google Drive.',
+      });
+    }
+  });
+
+  app.delete('/api/drive/files/:fileId', requireRole(['admin']), async (req, res) => {
+    const driveToken = extractDriveToken(req);
+    if (!driveToken) {
+      res.status(401).json({ error: 'Hubungkan akun Google Drive terlebih dahulu.' });
+      return;
+    }
+    const { fileId } = req.params;
+    try {
+      const delRes = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${driveToken}` },
+      });
+      if (!delRes.ok && delRes.status !== 404) {
+        res.status(delRes.status).json({ error: await parseDriveUpstreamError(delRes) });
+        return;
+      }
+      if (req.query.removeArchive === 'true' && Array.isArray(db.state.videoAnalyses)) {
+        const nextList = db.state.videoAnalyses.filter((v) => v.driveFileId !== fileId);
+        if (nextList.length !== db.state.videoAnalyses.length) {
+          db.state.videoAnalyses = nextList;
+          broadcastState();
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Gagal menghapus file di Google Drive.',
+      });
+    }
   });
 
   // ==================== TICKETING ROUTES ====================
@@ -2800,8 +3372,8 @@ Catatan Tambahan Admin: ${customNotes || 'Tampilkan aura kompetitif pelajar Ciam
 Kembalikan JSON dengan headline singkat yang kuat (maks 6 kata), subheadline, kicker, callToAction, captionSosmed lengkap dengan hashtag relevan, serta palet warna hex kontras tinggi (bgPrimary, bgSecondary, accentColor).
 `;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateGeminiWithResilience(ai, {
+        fastLive: false,
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -2830,8 +3402,12 @@ Kembalikan JSON dengan headline singkat yang kuat (maks 6 kata), subheadline, ki
       const flyerSpec = JSON.parse((response.text ?? '{}').trim());
       res.json({ flyerSpec });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal membuat konsep flyer AI.';
-      res.status(500).json({ error: msg });
+      if (err instanceof GeminiRouteError) {
+        res.status(err.httpStatus).json({ error: err.message });
+        return;
+      }
+      const info = parseGeminiErrorInfo(err);
+      res.status(info.httpStatus).json({ error: info.message });
     }
   });
 
