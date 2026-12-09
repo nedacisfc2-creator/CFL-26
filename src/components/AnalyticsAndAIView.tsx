@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  BookmarkCheck,
   Camera,
+  Check,
   ClipboardList,
   CloudUpload,
   ExternalLink,
+  FileDown,
   Film,
   Loader2,
   Lock,
@@ -13,6 +16,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Sliders,
   Upload,
@@ -50,6 +54,7 @@ import {
   isApiUnavailableError,
   safeReadJson,
 } from '../utils/api';
+import { downloadTacticalAnalysisA4Pdf } from '../utils/tacticalAnalysisPdf';
 
 interface AnalyticsAndAIViewProps {
   state: PublicTournamentState;
@@ -116,12 +121,27 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     fileName: string;
     description: string;
     title: string;
-    sourceMode: 'upload' | 'preset';
+    sourceMode: 'live_camera' | 'upload' | 'preset';
     matchId: string;
     customMatchLabel?: string;
     focusTeamId?: string;
     focusTeamName: string;
+    liveCaptions?: LiveObservationCaption[];
     analysis: MatchAIAnalysis;
+  } | null>(null);
+
+  const aiSectionTopRef = useRef<HTMLDivElement | null>(null);
+  const [loadedArchivePreview, setLoadedArchivePreview] = useState<{
+    matchId: string;
+    analysis: MatchAIAnalysis;
+  } | null>(null);
+  const [savingSummaryArchive, setSavingSummaryArchive] = useState(false);
+  const [exportingSummaryPdf, setExportingSummaryPdf] = useState(false);
+  const [savingSummaryDrive, setSavingSummaryDrive] = useState(false);
+  const [savedSummaryKey, setSavedSummaryKey] = useState<string | null>(null);
+  const [summarySaveFeedback, setSummarySaveFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
   } | null>(null);
 
   useEffect(() => {
@@ -374,8 +394,19 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         if (!res.ok) {
           throw new Error(data.error || 'Gagal menyusun analisis AI rekaman live.');
         }
-        if (!aiSelectedMatch && data.analysis) {
-          setCustomAnalysisResult(data.analysis);
+        if (data.analysis) {
+          setLoadedArchivePreview(null);
+          setSummarySaveFeedback(null);
+          if (!aiSelectedMatch) {
+            setCustomAnalysisResult(data.analysis);
+          } else if (token === CLOUD_ADMIN_TOKEN && onCloudSaveState) {
+            await onCloudSaveState({
+              ...state,
+              matches: state.matches.map((m) =>
+                m.id === aiSelectedMatch.id ? { ...m, aiAnalysis: data.analysis } : m
+              ),
+            }).catch(() => {});
+          }
         }
         onRefreshState();
         return { analysis: data.analysis };
@@ -390,11 +421,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     [
       aiSelectedMatch,
       focusTeam?.id,
+      onCloudSaveState,
       onRefreshState,
       resolvedAiMatchId,
       resolvedAiMatchLabel,
       resolvedFocusTeamName,
+      state,
       tacticalPrompt,
+      token,
     ]
   );
 
@@ -404,11 +438,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
       fileName: string;
       description: string;
       title: string;
-      sourceMode: 'upload' | 'preset';
+      sourceMode: 'live_camera' | 'upload' | 'preset';
       matchId: string;
       customMatchLabel?: string;
       focusTeamId?: string;
       focusTeamName: string;
+      liveCaptions?: LiveObservationCaption[];
       analysis: MatchAIAnalysis;
     }) => {
       setSyncingDriveUpload(true);
@@ -435,7 +470,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             summary: payload.analysis.summary,
             tacticalFindings: payload.analysis.tacticalFindings ?? [],
             recommendedFocus: payload.analysis.recommendedFocus ?? 'Evaluasi Taktik',
-            liveCaptions: [],
+            sourceLabel: payload.analysis.sourceLabel,
+            keyEventsDetected: payload.analysis.keyEventsDetected,
+            trainingProgram: payload.analysis.trainingProgram,
+            playerAttributeSuggestions: payload.analysis.playerAttributeSuggestions,
+            liveCaptions: payload.liveCaptions ?? [],
             driveFileId: driveRes.fileId,
             driveFileName: driveRes.fileName,
             driveMimeType: driveRes.mimeType,
@@ -447,6 +486,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             isShared: false,
             isPublic: false,
           });
+          setSavedSummaryKey(`${payload.matchId}::${payload.analysis.analyzedAt}`);
           setAiSuccessNote(
             `Analisis selesai & tersimpan ke ${driveRes.accountName} (${driveRes.fileName}).`
           );
@@ -520,8 +560,19 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         throw new Error(data.error || 'Gagal memproses analisis AI.');
       }
 
-      if (!aiSelectedMatch && data.analysis) {
-        setCustomAnalysisResult(data.analysis);
+      if (data.analysis) {
+        setLoadedArchivePreview(null);
+        setSummarySaveFeedback(null);
+        if (!aiSelectedMatch) {
+          setCustomAnalysisResult(data.analysis);
+        } else if (token === CLOUD_ADMIN_TOKEN && onCloudSaveState) {
+          await onCloudSaveState({
+            ...state,
+            matches: state.matches.map((m) =>
+              m.id === aiSelectedMatch.id ? { ...m, aiAnalysis: data.analysis } : m
+            ),
+          }).catch(() => {});
+        }
       }
 
       // Synchronize Google Drive across Unggah File and Skenario modes
@@ -710,7 +761,186 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     }
   };
 
-  const activeAnalysis = isCustomAiMatch ? customAnalysisResult : aiSelectedMatch?.aiAnalysis;
+  const activeAnalysis =
+    loadedArchivePreview && loadedArchivePreview.matchId === resolvedAiMatchId
+      ? loadedArchivePreview.analysis
+      : isCustomAiMatch
+      ? customAnalysisResult
+      : aiSelectedMatch?.aiAnalysis;
+
+  const activeSummaryKey = activeAnalysis
+    ? `${resolvedAiMatchId}::${activeAnalysis.analyzedAt || activeAnalysis.summary.slice(0, 32)}`
+    : null;
+
+  const handleSaveSummaryToArchive = async () => {
+    if (!activeAnalysis) return;
+    if (!token) {
+      setSummarySaveFeedback({
+        type: 'error',
+        text: 'Masuk sebagai Admin, Tim Statistik, atau Pelatih Tim untuk menyimpan laporan ke arsip turnamen, atau gunakan tombol Unduh PDF A4.',
+      });
+      return;
+    }
+
+    setSavingSummaryArchive(true);
+    setSummarySaveFeedback(null);
+    try {
+      const record: VideoAnalysisRecord = {
+        id: `va-${Date.now()}`,
+        matchId: resolvedAiMatchId,
+        customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
+        focusTeamId: focusTeam?.id,
+        focusTeamName: resolvedFocusTeamName,
+        title: `Laporan Taktik AI · ${resolvedAiMatchLabel}`,
+        sourceMode: aiSourceMode,
+        createdAt: new Date().toISOString(),
+        createdByRole: session?.role ?? 'admin',
+        createdByLabel: session?.label ?? 'Analis CFL',
+        summary: activeAnalysis.summary,
+        tacticalFindings: activeAnalysis.tacticalFindings ?? [],
+        recommendedFocus: activeAnalysis.recommendedFocus || 'Evaluasi Taktik Futsal',
+        sourceLabel: activeAnalysis.sourceLabel,
+        keyEventsDetected: activeAnalysis.keyEventsDetected ?? [],
+        trainingProgram: activeAnalysis.trainingProgram,
+        playerAttributeSuggestions: activeAnalysis.playerAttributeSuggestions ?? [],
+        liveCaptions: aiSourceMode === 'live_camera' ? liveCaptions : [],
+        isShared: false,
+        isPublic: false,
+      };
+      await handleArchiveVideoRecord(record);
+      setSavedSummaryKey(activeSummaryKey);
+      setSummarySaveFeedback({
+        type: 'success',
+        text: 'Ringkasan Taktik, Deteksi Event AI & Program Latihan berhasil disimpan ke arsip turnamen.',
+      });
+    } catch (err) {
+      setSummarySaveFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan laporan taktik ke arsip.',
+      });
+    } finally {
+      setSavingSummaryArchive(false);
+    }
+  };
+
+  const handleDownloadSummaryPdf = async () => {
+    if (!activeAnalysis) return;
+    setExportingSummaryPdf(true);
+    setSummarySaveFeedback(null);
+    try {
+      await downloadTacticalAnalysisA4Pdf({
+        analysis: activeAnalysis,
+        settings: state.settings,
+        matchLabel: resolvedAiMatchLabel,
+        focusTeamName: resolvedFocusTeamName,
+        tacticalPrompt,
+      });
+      setSummarySaveFeedback({
+        type: 'success',
+        text: 'Laporan Ringkasan Taktik & Deteksi Event AI berhasil diunduh dalam format PDF A4.',
+      });
+    } catch (err) {
+      setSummarySaveFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mengekspor laporan ke PDF.',
+      });
+    } finally {
+      setExportingSummaryPdf(false);
+    }
+  };
+
+  const handleSaveSummaryToDrive = async () => {
+    if (!activeAnalysis) return;
+    setSavingSummaryDrive(true);
+    setSummarySaveFeedback(null);
+    try {
+      if (!getInMemoryDriveToken()) {
+        await signInForDriveAccess({ linkAlternativeAccount: false });
+      }
+      const reportBlob = buildScenarioReportBlob({
+        matchLabel: resolvedAiMatchLabel,
+        focusTeamName: resolvedFocusTeamName,
+        scenarioLabel: activeAnalysis.sourceLabel || 'Laporan Taktik & Event AI',
+        tacticalPrompt,
+        analysis: activeAnalysis,
+      });
+      const safeSlug = (resolvedAiMatchLabel || 'CFL_Taktik')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .slice(0, 30);
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      await executeDriveSyncAndArchive({
+        blob: reportBlob,
+        fileName: `CFL_AI_Laporan_${safeSlug}_${stamp}.html`,
+        description: `${resolvedAiMatchLabel}\nTim Fokus: ${resolvedFocusTeamName}\n\n${activeAnalysis.summary}`,
+        title: `Laporan Taktik AI · ${resolvedAiMatchLabel}`,
+        sourceMode: aiSourceMode,
+        matchId: resolvedAiMatchId,
+        customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
+        focusTeamId: focusTeam?.id,
+        focusTeamName: resolvedFocusTeamName,
+        liveCaptions: aiSourceMode === 'live_camera' ? liveCaptions : [],
+        analysis: activeAnalysis,
+      });
+      setSummarySaveFeedback({
+        type: 'success',
+        text: 'Laporan Ringkasan Taktik & Deteksi Event AI berhasil disimpan ke Google Drive.',
+      });
+    } catch (err) {
+      setSummarySaveFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan laporan taktik ke Google Drive.',
+      });
+    } finally {
+      setSavingSummaryDrive(false);
+    }
+  };
+
+  const handleLoadArchiveToPanel = (rec: VideoAnalysisRecord) => {
+    const hasMatch = rec.matchId !== 'custom' && state.matches.some((m) => m.id === rec.matchId);
+    const nextMatchId = hasMatch ? rec.matchId : '__custom__';
+    setAiMatchId(nextMatchId);
+    if (!hasMatch) {
+      setCustomMatchLabel(rec.customMatchLabel || rec.title);
+    }
+    if (rec.focusTeamId && state.teams.some((t) => t.id === rec.focusTeamId)) {
+      setFocusTeamId(rec.focusTeamId);
+    } else if (rec.focusTeamName) {
+      setFocusTeamId('__manual__');
+      setCustomFocusTeamName(rec.focusTeamName);
+    }
+    if (rec.liveCaptions?.length > 0) {
+      setLiveCaptions(rec.liveCaptions);
+    }
+    const reconstructed: MatchAIAnalysis = {
+      analyzedAt: rec.createdAt,
+      sourceLabel: rec.sourceLabel || rec.title,
+      summary: rec.summary,
+      tacticalFindings: rec.tacticalFindings ?? [],
+      keyEventsDetected: rec.keyEventsDetected ?? [],
+      recommendedFocus: rec.recommendedFocus || 'Evaluasi Taktik Futsal',
+      trainingProgram: rec.trainingProgram ?? {
+        sessionTitle: 'Program Latihan Evaluasi Taktik',
+        totalDurationMinutes: 45,
+        intensityLevel: 'Sedang',
+        drills: [],
+        nextMatchTarget: rec.recommendedFocus || 'Peningkatan efektivitas taktik tim.',
+      },
+      playerAttributeSuggestions: rec.playerAttributeSuggestions ?? [],
+    };
+    if (!hasMatch) {
+      setCustomAnalysisResult(reconstructed);
+    }
+    setLoadedArchivePreview({
+      matchId: hasMatch ? rec.matchId : 'custom',
+      analysis: reconstructed,
+    });
+    setSavedSummaryKey(null);
+    setSummarySaveFeedback({
+      type: 'success',
+      text: `Menampilkan laporan tersimpan: "${rec.title}".`,
+    });
+    aiSectionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const futPreviewPlayer: Player | undefined = futSelectedPlayer
     ? {
         ...futSelectedPlayer,
@@ -811,6 +1041,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setAiMatchId(val);
+                  setLoadedArchivePreview(null);
+                  setSummarySaveFeedback(null);
                   if (val !== '__custom__') {
                     setSelectedMatchId(val);
                     const m = state.matches.find((x) => x.id === val);
@@ -1098,11 +1330,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             </button>
           </div>
 
-          <div className="lg:col-span-7 min-w-0 w-full space-y-3.5 sm:space-y-5">
+          <div ref={aiSectionTopRef} className="lg:col-span-7 min-w-0 w-full space-y-3.5 sm:space-y-5">
             {activeAnalysis ? (
               <>
                 <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 border-b border-slate-100 pb-2.5 sm:pb-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-slate-100 pb-2.5 sm:pb-3">
                     <div className="min-w-0">
                       <p className="text-[11px] sm:text-xs font-semibold text-indigo-600 truncate">{activeAnalysis.sourceLabel}</p>
                       <h3 className="font-display text-sm sm:text-lg font-bold text-slate-900 leading-snug">Ringkasan Taktik & Deteksi Event AI</h3>
@@ -1111,6 +1343,91 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                       Fokus Utama: {activeAnalysis.recommendedFocus}
                     </span>
                   </div>
+
+                  {/* Save & Export Action Toolbar */}
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={savingSummaryArchive}
+                      onClick={handleSaveSummaryToArchive}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 ${
+                        savedSummaryKey && savedSummaryKey === activeSummaryKey
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                      }`}
+                    >
+                      {savingSummaryArchive ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : savedSummaryKey && savedSummaryKey === activeSummaryKey ? (
+                        <BookmarkCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {savingSummaryArchive
+                          ? 'Menyimpan...'
+                          : savedSummaryKey && savedSummaryKey === activeSummaryKey
+                          ? 'Tersimpan di Arsip'
+                          : 'Simpan ke Arsip'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportingSummaryPdf}
+                      onClick={handleDownloadSummaryPdf}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {exportingSummaryPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3.5 h-3.5 text-indigo-600" />
+                      )}
+                      <span>{exportingSummaryPdf ? 'Menyiapkan PDF...' : 'Unduh PDF (A4)'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingSummaryDrive || syncingDriveUpload}
+                      onClick={handleSaveSummaryToDrive}
+                      className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {savingSummaryDrive ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CloudUpload className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {savingSummaryDrive ? 'Mengunggah...' : 'Simpan ke Google Drive'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {summarySaveFeedback && (
+                    <div
+                      className={`p-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        summarySaveFeedback.type === 'success'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-50 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {summarySaveFeedback.type === 'success' && (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        )}
+                        {summarySaveFeedback.text}
+                      </span>
+                      {summarySaveFeedback.type === 'error' && !token && (
+                        <button
+                          type="button"
+                          onClick={onOpenLogin}
+                          className="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold cursor-pointer"
+                        >
+                          Masuk Akun
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <p className="text-xs sm:text-sm text-slate-700 leading-relaxed break-words">{activeAnalysis.summary}</p>
 
@@ -1219,6 +1536,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           records={state.videoAnalyses ?? []}
           matches={state.matches}
           teams={state.teams}
+          settings={state.settings}
           selectedMatchId={resolvedAiMatchId}
           session={session}
           token={token}
@@ -1226,6 +1544,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           onRefreshState={onRefreshState}
           onCloudUpdateRecord={handleCloudUpdateVideoRecord}
           onCloudDeleteRecord={handleCloudDeleteVideoRecord}
+          onLoadAnalysisToPanel={handleLoadArchiveToPanel}
         />
       )}
 

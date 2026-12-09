@@ -180,6 +180,10 @@ export interface VideoAnalysisRecord {
   summary: string;
   tacticalFindings: string[];
   recommendedFocus: string;
+  sourceLabel?: string;
+  keyEventsDetected?: MatchAIAnalysis['keyEventsDetected'];
+  trainingProgram?: MatchAIAnalysis['trainingProgram'];
+  playerAttributeSuggestions?: MatchAIAnalysis['playerAttributeSuggestions'];
   liveCaptions: LiveObservationCaption[];
   driveFileId?: string;
   driveFileName?: string;

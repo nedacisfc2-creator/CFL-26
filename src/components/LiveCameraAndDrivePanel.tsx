@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
   Camera,
   Check,
   CloudUpload,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileDown,
   FolderOpen,
   Link2,
   Loader2,
@@ -30,8 +32,10 @@ import type {
   Match,
   MatchAIAnalysis,
   Team,
+  TournamentSettings,
   VideoAnalysisRecord,
 } from '../types';
+import { downloadTacticalAnalysisA4Pdf } from '../utils/tacticalAnalysisPdf';
 import {
   clearInMemoryDriveSession,
   deleteDriveFile,
@@ -275,6 +279,10 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
     summary: string;
     tacticalFindings: string[];
     recommendedFocus: string;
+    sourceLabel?: string;
+    keyEventsDetected?: MatchAIAnalysis['keyEventsDetected'];
+    trainingProgram?: MatchAIAnalysis['trainingProgram'];
+    playerAttributeSuggestions?: MatchAIAnalysis['playerAttributeSuggestions'];
     captions: LiveObservationCaption[];
   } | null>(null);
 
@@ -569,6 +577,10 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         summary: string;
         tacticalFindings: string[];
         recommendedFocus: string;
+        sourceLabel?: string;
+        keyEventsDetected?: MatchAIAnalysis['keyEventsDetected'];
+        trainingProgram?: MatchAIAnalysis['trainingProgram'];
+        playerAttributeSuggestions?: MatchAIAnalysis['playerAttributeSuggestions'];
         captions: LiveObservationCaption[];
       }
     ) => {
@@ -603,6 +615,10 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         summary: meta.summary,
         tacticalFindings: meta.tacticalFindings,
         recommendedFocus: meta.recommendedFocus,
+        sourceLabel: meta.sourceLabel,
+        keyEventsDetected: meta.keyEventsDetected,
+        trainingProgram: meta.trainingProgram,
+        playerAttributeSuggestions: meta.playerAttributeSuggestions,
         liveCaptions: meta.captions,
         driveFileId: driveRes.fileId,
         driveFileName: driveRes.fileName,
@@ -673,6 +689,10 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
           summary,
           tacticalFindings,
           recommendedFocus,
+          sourceLabel: aiRes.analysis?.sourceLabel,
+          keyEventsDetected: aiRes.analysis?.keyEventsDetected,
+          trainingProgram: aiRes.analysis?.trainingProgram,
+          playerAttributeSuggestions: aiRes.analysis?.playerAttributeSuggestions,
           captions: captionsSnapshot,
         };
         setPendingArchiveRecord(meta);
@@ -1340,6 +1360,7 @@ interface DriveVideoArchiveSectionProps {
   records: VideoAnalysisRecord[];
   matches: Match[];
   teams: Team[];
+  settings?: TournamentSettings;
   selectedMatchId: string;
   session: AuthSession | null;
   token: string | null;
@@ -1347,12 +1368,14 @@ interface DriveVideoArchiveSectionProps {
   onRefreshState: () => void;
   onCloudUpdateRecord?: (updated: VideoAnalysisRecord) => Promise<void>;
   onCloudDeleteRecord?: (recordId: string) => Promise<void>;
+  onLoadAnalysisToPanel?: (record: VideoAnalysisRecord) => void;
 }
 
 export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> = ({
   records,
   matches,
   teams,
+  settings,
   selectedMatchId,
   session,
   token,
@@ -1360,11 +1383,13 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
   onRefreshState,
   onCloudUpdateRecord,
   onCloudDeleteRecord,
+  onLoadAnalysisToPanel,
 }) => {
   const [filterScope, setFilterScope] = useState<'all' | 'match'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [driveToken, setDriveToken] = useState<string | null>(() => getInMemoryDriveToken());
@@ -1616,10 +1641,12 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
                       className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
                         rec.isShared
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : !rec.driveFileId
+                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                           : 'bg-slate-100 text-slate-600 border-slate-200'
                       }`}
                     >
-                      {rec.isShared ? 'Dibagikan' : 'Privat'}
+                      {rec.isShared ? 'Dibagikan' : !rec.driveFileId ? 'Laporan Taktik' : 'Privat'}
                     </span>
                   </div>
 
@@ -1634,13 +1661,25 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
                     {rec.driveAccountName && (
                       <span className="text-emerald-700 font-medium">{rec.driveAccountName}</span>
                     )}
+                    {rec.keyEventsDetected && rec.keyEventsDetected.length > 0 && (
+                      <span className="text-indigo-700 font-medium">
+                        {rec.keyEventsDetected.length} Event Kunci
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-xs text-slate-700 leading-relaxed line-clamp-3">
                     {rec.summary}
                   </p>
 
-                  {rec.liveCaptions.length > 0 && (
+                  {rec.trainingProgram?.sessionTitle && (
+                    <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200/70 rounded-lg px-2.5 py-1.5 font-medium truncate">
+                      Program Latihan: {rec.trainingProgram.sessionTitle} (
+                      {rec.trainingProgram.totalDurationMinutes} mnt)
+                    </p>
+                  )}
+
+                  {(rec.liveCaptions.length > 0 || (rec.keyEventsDetected?.length ?? 0) > 0) && (
                     <div>
                       <button
                         type="button"
@@ -1648,12 +1687,26 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
                         className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
                       >
                         {isExpanded
-                          ? 'Sembunyikan Detail Keterangan Live'
-                          : `Lihat ${rec.liveCaptions.length} Detail Keterangan Live`}
+                          ? 'Sembunyikan Detail Event & Keterangan'
+                          : `Lihat Detail (${rec.keyEventsDetected?.length ?? 0} Event · ${rec.liveCaptions.length} Keterangan Live)`}
                       </button>
 
                       {isExpanded && (
-                        <div className="mt-2 space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        <div className="mt-2 space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                          {rec.keyEventsDetected?.map((ev, eIdx) => (
+                            <div
+                              key={`ev-${eIdx}`}
+                              className="rounded-lg bg-indigo-50/50 border border-indigo-200/70 p-2 text-[11px]"
+                            >
+                              <div className="flex items-center justify-between gap-2 font-semibold text-slate-900">
+                                <span>{ev.eventType}</span>
+                                <span className="font-mono text-[10px] text-indigo-700">
+                                  {ev.timestamp}
+                                </span>
+                              </div>
+                              <p className="text-slate-600 mt-0.5">{ev.detail}</p>
+                            </div>
+                          ))}
                           {rec.liveCaptions.map((cap) => (
                             <div
                               key={cap.id}
@@ -1675,6 +1728,68 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
                 </div>
 
                 <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-1.5">
+                  {onLoadAnalysisToPanel && (
+                    <button
+                      type="button"
+                      onClick={() => onLoadAnalysisToPanel(rec)}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <BarChart3 className="w-3 h-3" />
+                      Buka di Panel AI
+                    </button>
+                  )}
+
+                  {settings && (
+                    <button
+                      type="button"
+                      disabled={pdfBusyId === rec.id}
+                      onClick={async () => {
+                        setPdfBusyId(rec.id);
+                        setActionError(null);
+                        try {
+                          const label = m
+                            ? `${m.roundLabel} — ${hTeam?.shortName ?? ''} vs ${aTeam?.shortName ?? ''}`
+                            : rec.customMatchLabel || rec.title;
+                          await downloadTacticalAnalysisA4Pdf({
+                            analysis: {
+                              analyzedAt: rec.createdAt,
+                              sourceLabel: rec.sourceLabel || rec.title,
+                              summary: rec.summary,
+                              tacticalFindings: rec.tacticalFindings ?? [],
+                              keyEventsDetected: rec.keyEventsDetected ?? [],
+                              recommendedFocus: rec.recommendedFocus || 'Evaluasi Taktik Futsal',
+                              trainingProgram: rec.trainingProgram ?? {
+                                sessionTitle: 'Evaluasi Taktik Lanjutan',
+                                totalDurationMinutes: 45,
+                                intensityLevel: 'Sedang',
+                                drills: [],
+                                nextMatchTarget: rec.recommendedFocus || 'Peningkatan koordinasi tim.',
+                              },
+                              playerAttributeSuggestions: rec.playerAttributeSuggestions ?? [],
+                            },
+                            settings,
+                            matchLabel: label,
+                            focusTeamName: rec.focusTeamName || 'Umum',
+                          });
+                        } catch (err) {
+                          setActionError(
+                            err instanceof Error ? err.message : 'Gagal membuat PDF laporan.'
+                          );
+                        } finally {
+                          setPdfBusyId(null);
+                        }
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {pdfBusyId === rec.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <FileDown className="w-3 h-3" />
+                      )}
+                      Unduh PDF
+                    </button>
+                  )}
+
                   {rec.driveWebViewLink && (
                     <a
                       href={rec.driveWebViewLink}

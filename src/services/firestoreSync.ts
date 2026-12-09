@@ -275,6 +275,47 @@ function toVideoAnalysisDoc(v: VideoAnalysisRecord, updatedAt: string) {
       ? v.tacticalFindings.slice(0, 20).map((item) => clampString(item, 300))
       : [],
     recommendedFocus: v.recommendedFocus ? clampString(v.recommendedFocus, 200) : undefined,
+    sourceLabel: v.sourceLabel ? clampString(v.sourceLabel, 160) : undefined,
+    keyEventsDetected: Array.isArray(v.keyEventsDetected)
+      ? v.keyEventsDetected.slice(0, 30).map((ev) => ({
+          timestamp: clampString(ev?.timestamp, 32, '00:00'),
+          eventType: clampString(ev?.eventType, 80, 'Event'),
+          detail: clampString(ev?.detail, 320, ''),
+        }))
+      : undefined,
+    trainingProgram:
+      v.trainingProgram && typeof v.trainingProgram === 'object'
+        ? {
+            sessionTitle: clampString(v.trainingProgram.sessionTitle, 160, 'Program Latihan'),
+            totalDurationMinutes: Math.max(
+              0,
+              Math.round(Number(v.trainingProgram.totalDurationMinutes) || 0)
+            ),
+            intensityLevel:
+              v.trainingProgram.intensityLevel === 'Ringan' ||
+              v.trainingProgram.intensityLevel === 'Tinggi'
+                ? v.trainingProgram.intensityLevel
+                : 'Sedang',
+            nextMatchTarget: clampString(v.trainingProgram.nextMatchTarget, 320, ''),
+            drills: Array.isArray(v.trainingProgram.drills)
+              ? v.trainingProgram.drills.slice(0, 12).map((d) => ({
+                  title: clampString(d?.title, 120, 'Latihan'),
+                  durationMinutes: Math.max(0, Math.round(Number(d?.durationMinutes) || 0)),
+                  focusArea: clampString(d?.focusArea, 100, ''),
+                  description: clampString(d?.description, 320, ''),
+                  targetMetric: clampString(d?.targetMetric, 160, ''),
+                }))
+              : [],
+          }
+        : undefined,
+    playerAttributeSuggestions: Array.isArray(v.playerAttributeSuggestions)
+      ? v.playerAttributeSuggestions.slice(0, 30).map((s) => ({
+          playerId: s?.playerId ? safeFirestoreId(s.playerId) : undefined,
+          playerName: clampString(s?.playerName, 120, 'Pemain'),
+          suggestedOvrDelta: Math.max(-10, Math.min(10, Math.round(Number(s?.suggestedOvrDelta) || 0))),
+          highlightNote: clampString(s?.highlightNote, 260, ''),
+        }))
+      : undefined,
     liveCaptions: Array.isArray(v.liveCaptions) ? v.liveCaptions.slice(0, 60) : [],
     driveFileId: v.driveFileId ? clampString(v.driveFileId, 160) : undefined,
     driveFileName: v.driveFileName ? clampString(v.driveFileName, 200) : undefined,

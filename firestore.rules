@@ -297,7 +297,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'matchId', 'customMatchLabel', 'focusTeamId', 'focusTeamName', 'title', 'sourceMode', 'recordedDurationSec',
           'createdAt', 'createdByRole', 'createdByLabel', 'summary', 'tacticalFindings',
-          'recommendedFocus', 'liveCaptions', 'driveFileId', 'driveFileName', 'driveMimeType',
+          'recommendedFocus', 'sourceLabel', 'keyEventsDetected', 'trainingProgram', 'playerAttributeSuggestions',
+          'liveCaptions', 'driveFileId', 'driveFileName', 'driveMimeType',
           'driveSizeBytes', 'driveWebViewLink', 'driveWebContentLink', 'driveAccountType',
           'driveAccountName', 'isShared', 'isPublic', 'updatedAt'
         ]) &&
@@ -315,6 +316,10 @@ service cloud.firestore {
         data.summary is string && data.summary.size() <= 1500 &&
         (!('tacticalFindings' in data) || (data.tacticalFindings is list && data.tacticalFindings.size() <= 20 && (data.tacticalFindings.size() == 0 || data.tacticalFindings[0] is string))) &&
         (!('recommendedFocus' in data) || (data.recommendedFocus is string && data.recommendedFocus.size() <= 200)) &&
+        (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 160)) &&
+        (!('keyEventsDetected' in data) || (data.keyEventsDetected is list && data.keyEventsDetected.size() <= 30 && (data.keyEventsDetected.size() == 0 || data.keyEventsDetected[0] is map))) &&
+        (!('trainingProgram' in data) || data.trainingProgram is map) &&
+        (!('playerAttributeSuggestions' in data) || (data.playerAttributeSuggestions is list && data.playerAttributeSuggestions.size() <= 30 && (data.playerAttributeSuggestions.size() == 0 || data.playerAttributeSuggestions[0] is map))) &&
         (!('liveCaptions' in data) || (data.liveCaptions is list && data.liveCaptions.size() <= 60 && (data.liveCaptions.size() == 0 || data.liveCaptions[0] is map))) &&
         (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 160)) &&
         (!('driveFileName' in data) || (data.driveFileName is string && data.driveFileName.size() <= 200)) &&

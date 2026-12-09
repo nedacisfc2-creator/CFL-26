@@ -438,6 +438,15 @@ export function buildScenarioReportBlob(params: {
     )
     .join('');
 
+  const suggestionsHtml = (analysis.playerAttributeSuggestions ?? [])
+    .map(
+      (s) =>
+        `<li><strong>${escapeHtml(s.playerName)}</strong> (${
+          s.suggestedOvrDelta >= 0 ? `+${s.suggestedOvrDelta}` : s.suggestedOvrDelta
+        } OVR): ${escapeHtml(s.highlightNote)}</li>`
+    )
+    .join('');
+
   const html = `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -482,6 +491,11 @@ export function buildScenarioReportBlob(params: {
         )})</h2>${drillsHtml}<div class="box"><strong>Target Evaluasi Laga Berikutnya:</strong> ${escapeHtml(
           analysis.trainingProgram.nextMatchTarget
         )}</div>`
+      : ''
+  }
+  ${
+    suggestionsHtml
+      ? `<h2>Rekomendasi Penyesuaian Atribut FUT Pemain</h2><ul>${suggestionsHtml}</ul>`
       : ''
   }
 </body>

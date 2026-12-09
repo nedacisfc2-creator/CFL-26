@@ -1661,9 +1661,53 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
       createdByLabel: String(session.label || session.role).slice(0, 100),
       summary: String(body.summary || 'Analisis video pertandingan CFL.').slice(0, 1500),
       tacticalFindings: Array.isArray(body.tacticalFindings)
-        ? body.tacticalFindings.slice(0, 12).map((item: unknown) => String(item).slice(0, 300))
+        ? body.tacticalFindings.slice(0, 20).map((item: unknown) => String(item).slice(0, 300))
         : [],
       recommendedFocus: String(body.recommendedFocus || 'Evaluasi Taktik Futsal').slice(0, 200),
+      sourceLabel:
+        typeof body.sourceLabel === 'string' && body.sourceLabel.trim()
+          ? body.sourceLabel.trim().slice(0, 160)
+          : undefined,
+      keyEventsDetected: Array.isArray(body.keyEventsDetected)
+        ? body.keyEventsDetected.slice(0, 30).map((ev: Record<string, unknown>) => ({
+            timestamp: String(ev?.timestamp || '00:00').slice(0, 32),
+            eventType: String(ev?.eventType || 'Event').slice(0, 80),
+            detail: String(ev?.detail || '').slice(0, 320),
+          }))
+        : undefined,
+      trainingProgram:
+        body.trainingProgram && typeof body.trainingProgram === 'object'
+          ? {
+              sessionTitle: String(body.trainingProgram.sessionTitle || 'Program Latihan').slice(0, 160),
+              totalDurationMinutes: Math.max(
+                0,
+                Math.round(Number(body.trainingProgram.totalDurationMinutes) || 0)
+              ),
+              intensityLevel:
+                body.trainingProgram.intensityLevel === 'Ringan' ||
+                body.trainingProgram.intensityLevel === 'Tinggi'
+                  ? body.trainingProgram.intensityLevel
+                  : 'Sedang',
+              nextMatchTarget: String(body.trainingProgram.nextMatchTarget || '').slice(0, 320),
+              drills: Array.isArray(body.trainingProgram.drills)
+                ? body.trainingProgram.drills.slice(0, 12).map((d: Record<string, unknown>) => ({
+                    title: String(d?.title || 'Latihan').slice(0, 120),
+                    durationMinutes: Math.max(0, Math.round(Number(d?.durationMinutes) || 0)),
+                    focusArea: String(d?.focusArea || '').slice(0, 100),
+                    description: String(d?.description || '').slice(0, 320),
+                    targetMetric: String(d?.targetMetric || '').slice(0, 160),
+                  }))
+                : [],
+            }
+          : undefined,
+      playerAttributeSuggestions: Array.isArray(body.playerAttributeSuggestions)
+        ? body.playerAttributeSuggestions.slice(0, 30).map((s: Record<string, unknown>) => ({
+            playerId: typeof s?.playerId === 'string' && s.playerId ? s.playerId.slice(0, 128) : undefined,
+            playerName: String(s?.playerName || 'Pemain').slice(0, 120),
+            suggestedOvrDelta: Math.max(-10, Math.min(10, Math.round(Number(s?.suggestedOvrDelta) || 0))),
+            highlightNote: String(s?.highlightNote || '').slice(0, 260),
+          }))
+        : undefined,
       liveCaptions: safeCaptions,
       driveFileId: typeof body.driveFileId === 'string' ? body.driveFileId.slice(0, 160) : undefined,
       driveFileName: typeof body.driveFileName === 'string' ? body.driveFileName.slice(0, 200) : undefined,
