@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Camera, ChevronLeft, ChevronRight, Image as ImageIcon, Search, X } from 'lucide-react';
+import { Calendar, Camera, ChevronLeft, ChevronRight, Flame, Image as ImageIcon, LayoutGrid, Search, Sparkles, Trophy, X } from 'lucide-react';
 import type { GalleryItem, PublicTournamentState } from '../types';
 
 interface GalleryViewProps {
@@ -89,20 +89,46 @@ export const GalleryView: React.FC<GalleryViewProps> = ({ state }) => {
       <section className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4 sm:space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto">
-            {dayOptions.map((day) => (
-              <button
-                key={day}
-                type="button"
-                onClick={() => setDayFilter(day)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  dayFilter === day
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {day === 'ALL' ? 'Semua Kegiatan' : day}
-              </button>
-            ))}
+            {dayOptions.map((day) => {
+              const label = day === 'ALL' ? 'Semua Kegiatan' : day;
+              const lower = day.toLowerCase();
+              const dayNumberMatch = day.match(/\d+/);
+              const DayIcon =
+                day === 'ALL'
+                  ? LayoutGrid
+                  : lower.includes('final') && !lower.includes('semi')
+                  ? Trophy
+                  : lower.includes('semi') || lower.includes('perempat') || lower.includes('gugur')
+                  ? Flame
+                  : lower.includes('open') || lower.includes('buka') || lower.includes('award') || lower.includes('juara')
+                  ? Sparkles
+                  : lower.includes('hari') || lower.includes('day') || dayNumberMatch
+                  ? Calendar
+                  : Camera;
+              const isActive = dayFilter === day;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setDayFilter(day)}
+                  title={label}
+                  aria-label={label}
+                  className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                    isActive
+                      ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <DayIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  {day !== 'ALL' && dayNumberMatch && (
+                    <span className="sm:hidden text-[10px] font-bold leading-none tabular-nums">
+                      {dayNumberMatch[0]}
+                    </span>
+                  )}
+                  <span className="hidden sm:inline">{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="relative w-full sm:w-64 min-w-0">

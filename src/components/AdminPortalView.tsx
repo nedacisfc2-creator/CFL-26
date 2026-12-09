@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Bell,
+  Calendar,
   Camera,
   Check,
   Clock,
@@ -48,6 +49,7 @@ import { loadAdminAccessAccountsFromFirestore } from '../services/firestoreSync'
 import { JerseySvg } from './JerseySvg';
 import { TeamLogo } from './TeamLogo';
 import { CLOUD_ADMIN_TOKEN, isApiUnavailableError, safeReadJson } from '../utils/api';
+import { downloadScheduleA4Pdf } from '../utils/schedulePdf';
 
 interface AdminPortalViewProps {
   state: PublicTournamentState;
@@ -96,6 +98,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   const [tab, setTab] = useState<'settings' | 'branding' | 'matches' | 'accounts' | 'flyer' | 'media'>('settings');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isExportingSchedulePdf, setIsExportingSchedulePdf] = useState(false);
 
   const defaultBranding: AppBrandingSettings = {
     appName: 'FutsalPro CFL',
@@ -1690,6 +1693,23 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     }
   };
 
+  const handleExportSchedulePdf = async () => {
+    if (state.matches.length === 0 || isExportingSchedulePdf) return;
+    setIsExportingSchedulePdf(true);
+    setErrorMsg(null);
+    try {
+      await downloadScheduleA4Pdf({
+        state,
+        scopeLabel: 'Jadwal Resmi Turnamen · Seluruh Pertandingan',
+      });
+      showMsg('File PDF jadwal pertandingan ukuran A4 berhasil diunduh.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF jadwal A4.');
+    } finally {
+      setIsExportingSchedulePdf(false);
+    }
+  };
+
   return (
     <div className="space-y-4 sm:space-y-6 pb-6 sm:pb-8">
       {/* Admin Header */}
@@ -1700,6 +1720,15 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-900 leading-tight">Kendali Turnamen Ciamis Futsal League</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              disabled={state.matches.length === 0 || isExportingSchedulePdf}
+              onClick={() => void handleExportSchedulePdf()}
+              className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              <Download className={`w-3.5 h-3.5 ${isExportingSchedulePdf ? 'animate-bounce' : ''}`} />
+              {isExportingSchedulePdf ? 'Menyiapkan PDF...' : 'Export PDF Jadwal (A4)'}
+            </button>
             {cloudConnected ? (
               onSyncToCloud && (
                 <button
@@ -1742,28 +1771,37 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-fit">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-full w-full sm:w-fit sm:overflow-x-auto">
           {(
             [
-              { id: 'settings', label: 'Turnamen & Awards' },
-              { id: 'branding', label: 'Pengaturan Aplikasi' },
-              { id: 'matches', label: 'Tim & Jadwal' },
-              { id: 'accounts', label: 'Kode Akses Akun' },
-              { id: 'flyer', label: 'Studio Flyer AI' },
-              { id: 'media', label: 'Galeri & Info' },
+              { id: 'settings', label: 'Turnamen & Awards', Icon: Trophy },
+              { id: 'branding', label: 'Pengaturan Aplikasi', Icon: Palette },
+              { id: 'matches', label: 'Tim & Jadwal', Icon: Calendar },
+              { id: 'accounts', label: 'Kode Akses Akun', Icon: KeyRound },
+              { id: 'flyer', label: 'Studio Flyer AI', Icon: Sparkles },
+              { id: 'media', label: 'Galeri & Info', Icon: Camera },
             ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ).map((t) => {
+            const TabIcon = t.Icon;
+            const isActive = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                title={t.label}
+                aria-label={t.label}
+                className={`flex-1 sm:flex-initial px-1.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                  isActive
+                    ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <TabIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -3134,6 +3172,15 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   </div>
                 ) : (
                   <>
+                    <button
+                      type="button"
+                      disabled={state.matches.length === 0 || isExportingSchedulePdf}
+                      onClick={() => void handleExportSchedulePdf()}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className={`w-3.5 h-3.5 ${isExportingSchedulePdf ? 'animate-bounce' : ''}`} />
+                      {isExportingSchedulePdf ? 'Menyiapkan PDF...' : 'Export PDF Jadwal (A4)'}
+                    </button>
                     <button
                       type="button"
                       disabled={state.matches.length === 0}

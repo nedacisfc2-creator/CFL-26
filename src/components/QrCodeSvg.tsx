@@ -44,7 +44,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
         height={size}
         viewBox={`0 0 ${viewSize} ${viewSize}`}
         shapeRendering="crispEdges"
-        className="bg-white rounded-sm shrink-0"
+        className="bg-white rounded-sm shrink-0 max-w-full"
         role="img"
         aria-label={`QR Code ${value}`}
       >

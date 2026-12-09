@@ -1,5 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Calendar, ChevronLeft, ChevronRight, Camera, Pause, Play, Shield, Trophy, Users, X } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Camera,
+  Flame,
+  Image as ImageIcon,
+  LayoutGrid,
+  Pause,
+  Play,
+  Shield,
+  Sparkles,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import type { GalleryItem, Match, Player, PublicTournamentState, Team } from '../types';
 import { computeMatchEndTime, computeStandings, formatShortDate } from '../utils/tournament';
 import { FutCard } from './FutCard';
@@ -450,23 +466,30 @@ export const PublicHub: React.FC<PublicHubProps> = ({ state, onNavigate }) => {
       {/* Standings + Match Updates */}
       <section className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Standings Table */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3.5 sm:mb-5">
-            <div>
-              <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
-                {isSingleLeague ? 'Klasemen Liga (1 Tabel Utama)' : 'Klasemen Real-Time'}
-              </h2>
-              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5">Klik nama sekolah untuk melihat skuad, kartu FUT, dan statistik tim</p>
+        <div className="lg:col-span-7 bg-white border border-emerald-200/80 rounded-xl sm:rounded-2xl overflow-hidden shadow-xs min-w-0">
+          <div className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 text-white px-3.5 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
+                <Trophy className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-200 shrink-0" />
+                <h2 className="font-display text-base sm:text-xl font-bold text-white leading-tight">
+                  {isSingleLeague ? 'Klasemen Liga (1 Tabel Utama)' : 'Klasemen Real-Time'}
+                </h2>
+              </div>
+              <p className="text-[11px] sm:text-xs text-emerald-100/90 mt-0.5">
+                Klik nama sekolah untuk melihat skuad, kartu FUT, dan statistik tim
+              </p>
             </div>
             {!isSingleLeague && (
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto">
+              <div className="flex items-center gap-1 p-1 bg-emerald-950/30 border border-white/15 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto">
                 {groups.map((grp) => (
                   <button
                     key={grp}
                     type="button"
                     onClick={() => setGroupFilter(grp)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      groupFilter === grp ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      groupFilter === grp
+                        ? 'bg-white text-emerald-900 shadow-xs'
+                        : 'text-emerald-100 hover:text-white'
                     }`}
                   >
                     {grp === 'ALL' ? 'Semua' : grp}
@@ -476,60 +499,96 @@ export const PublicHub: React.FC<PublicHubProps> = ({ state, onNavigate }) => {
             )}
           </div>
 
-          <div className="overflow-x-auto -mx-3.5 sm:-mx-2 px-3.5 sm:px-2">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
-                  <th className="py-2 sm:py-2.5 pr-1.5 sm:pr-2">#</th>
-                  <th className="py-2 sm:py-2.5 pr-2 sm:pr-3">Tim Sekolah</th>
-                  <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-right">MN</th>
-                  <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-right">M</th>
-                  <th className="py-2 sm:py-2.5 px-2 text-right hidden sm:table-cell">S</th>
-                  <th className="py-2 sm:py-2.5 px-2 text-right hidden sm:table-cell">K</th>
-                  <th className="py-2 sm:py-2.5 px-2 text-right hidden md:table-cell">GM-GK</th>
-                  <th className="py-2 sm:py-2.5 px-1.5 sm:px-2 text-right">SG</th>
-                  <th className="py-2 sm:py-2.5 pl-1.5 sm:pl-2 text-right">Poin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {standings.map((row, idx) => {
-                  const teamObj = teamMap.get(row.teamId);
-                  return (
-                    <tr
-                      key={row.teamId}
-                      onClick={() => teamObj && setSelectedTeam(teamObj)}
-                      className="hover:bg-slate-50 transition-colors cursor-pointer"
-                    >
-                      <td className="py-2.5 sm:py-3 pr-1.5 sm:pr-2 font-mono text-xs font-bold text-slate-500 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="py-2.5 sm:py-3 pr-2 sm:pr-3">
-                        <div className="flex items-center gap-2 sm:gap-2.5">
-                          {teamObj && <TeamLogo team={teamObj} size="sm" className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />}
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 truncate max-w-[130px] sm:max-w-none text-xs sm:text-sm">{row.teamName}</p>
-                            <p className="text-[10px] sm:text-[11px] text-slate-500">{row.group}</p>
+          <div className="px-2 py-1.5 sm:px-5 sm:py-3">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[9.5px] sm:text-[11px] font-bold uppercase tracking-tight sm:tracking-normal text-slate-500 bg-slate-50/70">
+                    <th className="py-2 sm:py-2.5 pl-1 pr-1 sm:pl-2 sm:pr-2">#</th>
+                    <th className="py-2 sm:py-2.5 pr-1 sm:pr-3">Tim</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right">MN</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right">M</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right">S</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right">K</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right whitespace-nowrap">GM-GK</th>
+                    <th className="py-2 sm:py-2.5 px-[3px] sm:px-2 text-right">SG</th>
+                    <th className="py-2 sm:py-2.5 pl-[4px] pr-1.5 sm:px-2.5 text-right text-emerald-800">Poin</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                  {standings.map((row, idx) => {
+                    const teamObj = teamMap.get(row.teamId);
+                    return (
+                      <tr
+                        key={row.teamId}
+                        onClick={() => teamObj && setSelectedTeam(teamObj)}
+                        className="hover:bg-emerald-50/40 transition-colors cursor-pointer"
+                      >
+                        <td className="py-2 sm:py-3 pl-1 pr-1 sm:pl-2 sm:pr-2 font-mono text-[10px] sm:text-xs font-bold tabular-nums">
+                          <span
+                            className={`inline-flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded-full ${
+                              idx === 0
+                                ? 'bg-emerald-600 text-white'
+                                : idx === 1
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                        </td>
+                        <td className="py-2 sm:py-3 pr-1 sm:pr-3 min-w-0">
+                          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                            {teamObj && (
+                              <TeamLogo
+                                team={teamObj}
+                                size="sm"
+                                className="w-4 h-4 sm:w-7 sm:h-7 shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 truncate max-w-[74px] sm:max-w-none text-[11px] sm:text-sm leading-tight">
+                                <span className="sm:hidden">{teamObj?.shortName || row.teamName}</span>
+                                <span className="hidden sm:inline">{row.teamName}</span>
+                              </p>
+                              <p className="text-[9px] sm:text-[11px] text-slate-500 leading-none mt-0.5 truncate">
+                                {row.group}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-right font-mono text-xs tabular-nums text-slate-700">{row.played}</td>
-                      <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-right font-mono text-xs tabular-nums text-emerald-700 font-semibold">{row.won}</td>
-                      <td className="py-2.5 sm:py-3 px-2 text-right font-mono text-xs tabular-nums text-slate-600 hidden sm:table-cell">{row.drawn}</td>
-                      <td className="py-2.5 sm:py-3 px-2 text-right font-mono text-xs tabular-nums text-slate-600 hidden sm:table-cell">{row.lost}</td>
-                      <td className="py-2.5 sm:py-3 px-2 text-right font-mono text-xs tabular-nums text-slate-600 hidden md:table-cell">
-                        {row.goalsFor}-{row.goalsAgainst}
-                      </td>
-                      <td className="py-2.5 sm:py-3 px-1.5 sm:px-2 text-right font-mono text-xs tabular-nums text-slate-700">
-                        {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
-                      </td>
-                      <td className="py-2.5 sm:py-3 pl-1.5 sm:pl-2 text-right font-mono text-xs sm:text-sm font-bold text-slate-900 tabular-nums">
-                        {row.points}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-slate-700 whitespace-nowrap">
+                          {row.played}
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-emerald-700 font-semibold whitespace-nowrap">
+                          {row.won}
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-slate-600 whitespace-nowrap">
+                          {row.drawn}
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-slate-600 whitespace-nowrap">
+                          {row.lost}
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-slate-600 whitespace-nowrap">
+                          {row.goalsFor}-{row.goalsAgainst}
+                        </td>
+                        <td className="py-2 sm:py-3 px-[3px] sm:px-2 text-right font-mono text-[10px] sm:text-xs tabular-nums text-slate-700 whitespace-nowrap">
+                          {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
+                        </td>
+                        <td className="py-2 sm:py-3 pl-[4px] pr-1.5 sm:px-2.5 text-right font-mono text-[11px] sm:text-sm font-extrabold text-emerald-800 bg-emerald-50/40 tabular-nums whitespace-nowrap">
+                          {row.points}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="px-3 py-2 sm:px-5 bg-slate-50/80 border-t border-slate-100 text-[9.5px] sm:text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span>MN: Main · M: Menang · S: Seri · K: Kalah · GM-GK: Gol · SG: Selisih</span>
+            <span className="font-medium text-emerald-700">Ketuk tim untuk detail</span>
           </div>
         </div>
 
@@ -758,25 +817,58 @@ export const PublicHub: React.FC<PublicHubProps> = ({ state, onNavigate }) => {
             </div>
             <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full flex-1 sm:flex-initial">
-                {galleryDays.map((day) => (
-                  <button
-                    key={day}
-                    type="button"
-                    onClick={() => setGalleryFilter(day)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      galleryFilter === day ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {day === 'ALL' ? 'Semua' : day}
-                  </button>
-                ))}
+                {galleryDays.map((day) => {
+                  const label = day === 'ALL' ? 'Semua' : day;
+                  const lower = day.toLowerCase();
+                  const dayNumberMatch = day.match(/\d+/);
+                  const DayIcon =
+                    day === 'ALL'
+                      ? LayoutGrid
+                      : lower.includes('final') && !lower.includes('semi')
+                      ? Trophy
+                      : lower.includes('semi') || lower.includes('perempat') || lower.includes('gugur')
+                      ? Flame
+                      : lower.includes('open') || lower.includes('buka') || lower.includes('award') || lower.includes('juara')
+                      ? Sparkles
+                      : lower.includes('hari') || lower.includes('day') || dayNumberMatch
+                      ? Calendar
+                      : Camera;
+                  const isActive = galleryFilter === day;
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => setGalleryFilter(day)}
+                      title={label}
+                      aria-label={label}
+                      className={`flex-1 sm:flex-initial px-2.5 py-2 sm:py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                        isActive
+                          ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <DayIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                      {day !== 'ALL' && dayNumberMatch && (
+                        <span className="sm:hidden text-[10px] font-bold leading-none tabular-nums">
+                          {dayNumberMatch[0]}
+                        </span>
+                      )}
+                      <span className="hidden sm:inline">{label}</span>
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('gallery')}
-                className="text-xs font-semibold text-emerald-700 hover:text-emerald-600 inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
+                title="Buka Galeri"
+                aria-label="Buka Galeri"
+                className="p-2 sm:p-0 rounded-lg sm:rounded-none border border-emerald-200 sm:border-0 bg-emerald-50 sm:bg-transparent hover:bg-emerald-100 sm:hover:bg-transparent text-xs font-semibold text-emerald-700 hover:text-emerald-600 inline-flex items-center justify-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Buka Galeri <ChevronRight className="w-3.5 h-3.5" />
+                <ImageIcon className="w-4 h-4 sm:hidden" />
+                <span className="hidden sm:inline-flex items-center gap-0.5">
+                  Buka Galeri <ChevronRight className="w-3.5 h-3.5" />
+                </span>
               </button>
             </div>
           </div>

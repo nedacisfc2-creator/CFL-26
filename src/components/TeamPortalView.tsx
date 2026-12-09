@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   Bell,
   Building2,
+  ClipboardList,
   Download,
   Edit3,
   FileSpreadsheet,
   ImagePlus,
+  LayoutDashboard,
   Lock,
   Plus,
   Printer,
@@ -36,6 +38,7 @@ import { JerseySvg } from './JerseySvg';
 import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
 import { TeamLogo } from './TeamLogo';
 import { safeReadJson } from '../utils/api';
+import { downloadScheduleA4Pdf } from '../utils/schedulePdf';
 
 interface TeamPortalViewProps {
   state: PublicTournamentState;
@@ -95,6 +98,7 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
   const [tab, setTab] = useState<'overview' | 'profile' | 'squad' | 'lineup' | 'tactics'>('overview');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isExportingSchedulePdf, setIsExportingSchedulePdf] = useState(false);
 
   // Squad form state
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
@@ -482,6 +486,38 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
     setSubsDraft((prev) => (prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]));
   };
 
+  const handleExportSchedulePdf = async (scope: 'team' | 'all') => {
+    if (isExportingSchedulePdf) return;
+    const targetMatches = scope === 'team' ? teamMatches : state.matches;
+    if (targetMatches.length === 0) {
+      setErrorMsg('Belum ada jadwal pertandingan yang tersedia untuk di-export.');
+      return;
+    }
+    setIsExportingSchedulePdf(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await downloadScheduleA4Pdf({
+        state,
+        matches: targetMatches,
+        focusTeam: activeTeam,
+        scopeLabel:
+          scope === 'team'
+            ? `Jadwal Khusus Tim: ${activeTeam.name} (${activeTeam.group})`
+            : `Seluruh Jadwal Turnamen · Sorotan Tim: ${activeTeam.name}`,
+      });
+      setFeedback(
+        scope === 'team'
+          ? `PDF jadwal tim ${activeTeam.shortName} ukuran A4 berhasil diunduh.`
+          : 'PDF seluruh jadwal turnamen ukuran A4 berhasil diunduh.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal membuat file PDF jadwal A4.');
+    } finally {
+      setIsExportingSchedulePdf(false);
+    }
+  };
+
   const coords = FORMATION_COORDS[formationDraft] || FORMATION_COORDS['1-2-1'];
 
   return (
@@ -519,27 +555,36 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
             </select>
           )}
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full sm:w-auto">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-full w-full sm:w-auto sm:overflow-x-auto">
             {(
               [
-                { id: 'overview', label: 'Ringkasan' },
-                { id: 'profile', label: 'Logo & Biodata' },
-                { id: 'squad', label: 'Pemain & FUT' },
-                { id: 'lineup', label: 'DSP & Jersey' },
-                { id: 'tactics', label: 'Taktik & Kit' },
+                { id: 'overview', label: 'Ringkasan', Icon: LayoutDashboard },
+                { id: 'profile', label: 'Logo & Biodata', Icon: Building2 },
+                { id: 'squad', label: 'Pemain & FUT', Icon: Users },
+                { id: 'lineup', label: 'DSP & Jersey', Icon: ClipboardList },
+                { id: 'tactics', label: 'Taktik & Kit', Icon: Shirt },
               ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
-                  tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+            ).map((t) => {
+              const TabIcon = t.Icon;
+              const isActive = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  title={t.label}
+                  aria-label={t.label}
+                  className={`flex-1 sm:flex-initial px-1.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                    isActive
+                      ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <TabIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{t.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -608,9 +653,31 @@ export const TeamPortalView: React.FC<TeamPortalViewProps> = ({
 
           <div className="lg:col-span-5 space-y-4 sm:space-y-6">
             <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-emerald-700" />
-                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Pemberitahuan & Jadwal Tim</h2>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Pemberitahuan & Jadwal Tim</h2>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={teamMatches.length === 0 || isExportingSchedulePdf}
+                    onClick={() => void handleExportSchedulePdf('team')}
+                    className="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className={`w-3.5 h-3.5 shrink-0 ${isExportingSchedulePdf ? 'animate-bounce' : ''}`} />
+                    <span className="truncate">{isExportingSchedulePdf ? 'Menyiapkan...' : 'PDF Jadwal Tim (A4)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={state.matches.length === 0 || isExportingSchedulePdf}
+                    onClick={() => void handleExportSchedulePdf('all')}
+                    className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
+                    <span className="truncate">Semua Jadwal (A4)</span>
+                  </button>
+                </div>
               </div>
               <div className="divide-y divide-slate-100">
                 {teamNotifications.map((n) => (

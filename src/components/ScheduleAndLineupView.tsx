@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, Printer, Radio, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, GitBranch, Printer, Radio, ShieldCheck, Trophy, X } from 'lucide-react';
 import type { Match, PublicTournamentState, TournamentFormat } from '../types';
 import { computeMatchEndTime, computeStandings } from '../utils/tournament';
 import { JerseySvg } from './JerseySvg';
@@ -99,17 +99,17 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
 
   const tabs = hideKnockout
     ? ([
-        { id: 'all', label: 'Semua Jadwal' },
-        { id: 'standings', label: 'Tabel Klasemen' },
-        { id: 'live', label: `Live Score${liveMatches.length > 0 ? ` (${liveMatches.length})` : ''}` },
-        { id: 'results', label: `Riwayat Hasil (${finishedMatches.length})` },
+        { id: 'all', label: 'Semua Jadwal', Icon: Calendar },
+        { id: 'standings', label: 'Tabel Klasemen', Icon: Trophy },
+        { id: 'live', label: `Live Score${liveMatches.length > 0 ? ` (${liveMatches.length})` : ''}`, Icon: Radio },
+        { id: 'results', label: `Riwayat Hasil (${finishedMatches.length})`, Icon: CheckCircle2 },
       ] as const)
     : ([
-        { id: 'all', label: 'Semua Laga' },
-        { id: 'standings', label: 'Tabel Klasemen' },
-        { id: 'live', label: `Live Score${liveMatches.length > 0 ? ` (${liveMatches.length})` : ''}` },
-        { id: 'results', label: `Riwayat Hasil (${finishedMatches.length})` },
-        { id: 'knockout', label: 'Bagan Gugur' },
+        { id: 'all', label: 'Semua Laga', Icon: Calendar },
+        { id: 'standings', label: 'Tabel Klasemen', Icon: Trophy },
+        { id: 'live', label: `Live Score${liveMatches.length > 0 ? ` (${liveMatches.length})` : ''}`, Icon: Radio },
+        { id: 'results', label: `Riwayat Hasil (${finishedMatches.length})`, Icon: CheckCircle2 },
+        { id: 'knockout', label: 'Bagan Gugur', Icon: GitBranch },
       ] as const);
 
   return (
@@ -133,22 +133,31 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full lg:w-auto">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStageFilter(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 ${
-                stageFilter === tab.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {tab.id === 'live' && liveMatches.length > 0 && (
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              )}
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-full w-full lg:w-auto sm:overflow-x-auto">
+          {tabs.map((tab) => {
+            const TabIcon = tab.Icon;
+            const isActive = stageFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStageFilter(tab.id)}
+                title={tab.label}
+                aria-label={tab.label}
+                className={`relative flex-1 sm:flex-initial px-2 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                  isActive
+                    ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.id === 'live' && liveMatches.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse sm:static absolute top-1.5 right-2" />
+                )}
+                <TabIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </section>
 

@@ -345,45 +345,60 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           </h1>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full w-full lg:w-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg max-w-full w-full lg:w-auto sm:overflow-x-auto">
           <button
             type="button"
             onClick={() => setSubTab('ai_video')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'ai_video' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            title="Analisis Video AI"
+            aria-label="Analisis Video AI"
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'ai_video'
+                ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Video className="w-3.5 h-3.5" /> Analisis Video AI
+            <Video className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Analisis Video AI</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('pro_stats')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'pro_stats' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            title="Input Tim Statistik"
+            aria-label="Input Tim Statistik"
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'pro_stats'
+                ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Activity className="w-3.5 h-3.5" /> Input Tim Statistik
+            <Activity className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Input Tim Statistik</span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab('fut_editor')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-              subTab === 'fut_editor' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            title="Kartu FUT Pemain"
+            aria-label="Kartu FUT Pemain"
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-md transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              subTab === 'fut_editor'
+                ? 'bg-white text-emerald-700 sm:text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Sliders className="w-3.5 h-3.5" /> Kartu FUT Pemain
+            <Sliders className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Kartu FUT Pemain</span>
           </button>
         </div>
       </section>
 
       {/* TAB 1: AI VIDEO ANALYSIS + COACH TRAINING RECOMMENDATIONS */}
       {subTab === 'ai_video' && (
-        <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
-            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
+        <div className="grid lg:grid-cols-12 gap-3.5 sm:gap-6 items-start">
+          <div className="lg:col-span-5 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
+            <h2 className="font-display text-sm sm:text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
               <select
                 value={selectedMatch?.id ?? ''}
                 onChange={(e) => {
@@ -391,7 +406,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                   const m = state.matches.find((x) => x.id === e.target.value);
                   if (m) setFocusTeamId(m.homeTeamId);
                 }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
                 {state.matches.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -401,12 +416,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Tim Fokus Evaluasi Pelatih</label>
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Tim Fokus Evaluasi Pelatih</label>
               <select
                 value={focusTeam?.id ?? ''}
                 onChange={(e) => setFocusTeamId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
                 {state.teams.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -416,14 +431,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1.5">
                 Unggah Video Klip Laga / Foto Situasi Lapangan (Opsional)
               </label>
-              <label className="flex items-center justify-center gap-2 border border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-4 text-xs text-slate-600 cursor-pointer bg-slate-50">
-                <Upload className="w-4 h-4 text-indigo-600" />
-                <span className="truncate">
-                  {uploadedMedia ? `Terpilih: ${uploadedMedia.name}` : 'Pilih Video MP4/WebM atau Foto Laga (Maks 9MB)'}
+              <label className="w-full min-w-0 flex items-center justify-center gap-2 border border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-3 sm:p-4 text-[11px] sm:text-xs text-slate-600 cursor-pointer bg-slate-50 overflow-hidden">
+                <Upload className="w-4 h-4 text-indigo-600 shrink-0" />
+                <span className="truncate min-w-0">
+                  {uploadedMedia ? `Terpilih: ${uploadedMedia.name}` : 'Pilih Video MP4/WebM atau Foto (Maks 9MB)'}
                 </span>
                 <input
                   type="file"
@@ -443,8 +458,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               )}
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Atau Pilih Skenario Klip Laga</label>
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Atau Pilih Skenario Klip Laga</label>
               <select
                 value={selectedClipId}
                 onChange={(e) => {
@@ -452,7 +467,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                   const found = SAMPLE_CLIPS.find((c) => c.id === e.target.value);
                   if (found) setTacticalPrompt(found.prompt);
                 }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
                 {SAMPLE_CLIPS.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -462,18 +477,18 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Fokus Pengamatan Taktik</label>
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Fokus Pengamatan Taktik</label>
               <textarea
                 rows={3}
                 value={tacticalPrompt}
                 onChange={(e) => setTacticalPrompt(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
               />
             </div>
 
             {aiError && (
-              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
                 {aiError}
               </div>
             )}
@@ -482,44 +497,44 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               type="button"
               onClick={handleRunAiAnalysis}
               disabled={aiLoading}
-              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              className="w-full py-2.5 px-3.5 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
-              <Play className="w-4 h-4" />
-              {aiLoading ? 'Menganalisis Video & Statistik...' : 'Jalankan Analisis Video AI'}
+              <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="truncate">{aiLoading ? 'Menganalisis Video & Statistik...' : 'Jalankan Analisis Video AI'}</span>
             </button>
           </div>
 
-          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
+          <div className="lg:col-span-7 min-w-0 w-full space-y-3.5 sm:space-y-5">
             {activeAnalysis ? (
               <>
-                <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                      <p className="text-[11px] sm:text-xs font-semibold text-indigo-600">{activeAnalysis.sourceLabel}</p>
-                      <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">Ringkasan Taktik & Deteksi Event AI</h3>
+                <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 border-b border-slate-100 pb-2.5 sm:pb-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] sm:text-xs font-semibold text-indigo-600 truncate">{activeAnalysis.sourceLabel}</p>
+                      <h3 className="font-display text-sm sm:text-lg font-bold text-slate-900 leading-snug">Ringkasan Taktik & Deteksi Event AI</h3>
                     </div>
-                    <span className="text-[11px] sm:text-xs font-medium text-slate-500">
+                    <span className="text-[11px] sm:text-xs font-medium text-slate-500 shrink-0">
                       Fokus Utama: {activeAnalysis.recommendedFocus}
                     </span>
                   </div>
 
-                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{activeAnalysis.summary}</p>
+                  <p className="text-xs sm:text-sm text-slate-700 leading-relaxed break-words">{activeAnalysis.summary}</p>
 
-                  <div className="grid md:grid-cols-2 gap-3 sm:gap-4 pt-1 sm:pt-2">
-                    <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4 bg-slate-50/60">
-                      <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Temuan Taktik</h4>
-                      <ul className="space-y-1.5 text-xs text-slate-700 list-disc pl-4">
+                  <div className="grid md:grid-cols-2 gap-2.5 sm:gap-4 pt-1 sm:pt-2">
+                    <div className="border border-slate-200 rounded-xl p-3 sm:p-4 bg-slate-50/60 min-w-0">
+                      <h4 className="font-display font-bold text-[11px] sm:text-xs uppercase text-slate-700 mb-1.5 sm:mb-2">Temuan Taktik</h4>
+                      <ul className="space-y-1.5 text-[11px] sm:text-xs text-slate-700 list-disc pl-4 break-words">
                         {activeAnalysis.tacticalFindings?.map((item, i) => (
                           <li key={i}>{item}</li>
                         ))}
                       </ul>
                     </div>
 
-                    <div className="border border-slate-200 rounded-xl p-3.5 sm:p-4 bg-slate-50/60">
-                      <h4 className="font-display font-bold text-xs uppercase text-slate-700 mb-2">Event Kunci Terdeteksi</h4>
-                      <div className="space-y-2 text-xs">
+                    <div className="border border-slate-200 rounded-xl p-3 sm:p-4 bg-slate-50/60 min-w-0">
+                      <h4 className="font-display font-bold text-[11px] sm:text-xs uppercase text-slate-700 mb-1.5 sm:mb-2">Event Kunci Terdeteksi</h4>
+                      <div className="space-y-2 text-[11px] sm:text-xs">
                         {activeAnalysis.keyEventsDetected?.map((ev, i) => (
-                          <div key={i} className="border-b border-slate-200/70 pb-1.5 last:border-0">
+                          <div key={i} className="border-b border-slate-200/70 pb-1.5 last:border-0 break-words">
                             <span className="font-mono font-bold text-indigo-700">{ev.timestamp}</span> ·{' '}
                             <span className="font-semibold text-slate-900">{ev.eventType}</span>
                             <p className="text-slate-600 mt-0.5">{ev.detail}</p>
@@ -532,32 +547,32 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
                 {/* Coach Training Program Recommendation */}
                 {activeAnalysis.trainingProgram && (
-                  <div className="bg-white border border-emerald-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                      <div className="flex items-center gap-2">
-                        <ClipboardList className="w-5 h-5 text-emerald-700 shrink-0" />
-                        <div>
+                  <div className="bg-white border border-emerald-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5 sm:pb-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700 shrink-0" />
+                        <div className="min-w-0">
                           <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Rekomendasi Program Latihan Pelatih</p>
-                          <h3 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                          <h3 className="font-display text-sm sm:text-lg font-bold text-slate-900 leading-snug">
                             {activeAnalysis.trainingProgram.sessionTitle}
                           </h3>
                         </div>
                       </div>
-                      <div className="text-right text-xs text-slate-600 font-mono">
+                      <div className="sm:text-right text-[11px] sm:text-xs text-slate-600 font-mono flex sm:block items-center gap-2 shrink-0">
                         <p className="font-bold text-slate-900">{activeAnalysis.trainingProgram.totalDurationMinutes} Menit</p>
                         <p>Intensitas: {activeAnalysis.trainingProgram.intensityLevel}</p>
                       </div>
                     </div>
 
-                    <div className="grid md:grid-cols-2 gap-3">
+                    <div className="grid md:grid-cols-2 gap-2.5 sm:gap-3">
                       {activeAnalysis.trainingProgram.drills?.map((drill, idx) => (
-                        <div key={idx} className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/50">
-                          <div className="flex items-center justify-between text-xs font-semibold">
+                        <div key={idx} className="border border-slate-200 rounded-xl p-3 sm:p-3.5 bg-slate-50/50 min-w-0">
+                          <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                             <span className="text-slate-900">{drill.title}</span>
-                            <span className="font-mono text-emerald-700">{drill.durationMinutes} mnt</span>
+                            <span className="font-mono text-emerald-700 shrink-0">{drill.durationMinutes} mnt</span>
                           </div>
                           <p className="text-[11px] font-medium text-indigo-600 mt-0.5">{drill.focusArea}</p>
-                          <p className="text-xs text-slate-600 mt-1.5">{drill.description}</p>
+                          <p className="text-[11px] sm:text-xs text-slate-600 mt-1.5">{drill.description}</p>
                           <p className="text-[11px] font-semibold text-slate-800 mt-2">
                             Target: {drill.targetMetric}
                           </p>
@@ -565,27 +580,27 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                       ))}
                     </div>
 
-                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+                    <div className="p-3 sm:p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] sm:text-xs text-emerald-950">
                       <strong>Target Evaluasi Laga Berikutnya:</strong> {activeAnalysis.trainingProgram.nextMatchTarget}
                     </div>
                   </div>
                 )}
 
                 {activeAnalysis.playerAttributeSuggestions?.length > 0 && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5">
-                    <h4 className="font-display font-bold text-sm text-slate-900 mb-3">
+                  <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5">
+                    <h4 className="font-display font-bold text-xs sm:text-sm text-slate-900 mb-2.5 sm:mb-3">
                       Rekomendasi Penyesuaian Atribut FUT Pemain
                     </h4>
-                    <div className="grid sm:grid-cols-2 gap-3">
+                    <div className="grid sm:grid-cols-2 gap-2.5 sm:gap-3">
                       {activeAnalysis.playerAttributeSuggestions.map((s, idx) => (
                         <div key={idx} className="border border-slate-200 rounded-xl p-3 text-xs">
-                          <div className="flex items-center justify-between font-bold">
-                            <span className="text-slate-900">{s.playerName}</span>
-                            <span className="font-mono text-emerald-700">
+                          <div className="flex items-center justify-between font-bold gap-2">
+                            <span className="text-slate-900 truncate">{s.playerName}</span>
+                            <span className="font-mono text-emerald-700 shrink-0">
                               {s.suggestedOvrDelta >= 0 ? `+${s.suggestedOvrDelta}` : s.suggestedOvrDelta} OVR
                             </span>
                           </div>
-                          <p className="text-slate-600 mt-1">{s.highlightNote}</p>
+                          <p className="text-[11px] sm:text-xs text-slate-600 mt-1">{s.highlightNote}</p>
                         </div>
                       ))}
                     </div>
@@ -593,11 +608,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 )}
               </>
             ) : (
-              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2">
-                <BarChart3 className="w-8 h-8 text-indigo-600 mx-auto" />
-                <h3 className="font-display text-lg font-bold text-slate-900">Belum Ada Laporan Analisis AI pada Laga Ini</h3>
-                <p className="text-sm text-slate-500 max-w-md mx-auto">
-                  Pilih pertandingan & unggah video klip atau gunakan skenario preset di panel kiri, lalu klik &quot;Jalankan Analisis Video AI&quot; untuk menghasilkan evaluasi taktik dan program latihan pelatih.
+              <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-5 sm:p-8 text-center space-y-1.5 sm:space-y-2">
+                <BarChart3 className="w-6 h-6 sm:w-8 sm:h-8 text-indigo-600 mx-auto" />
+                <h3 className="font-display text-sm sm:text-lg font-bold text-slate-900">Belum Ada Laporan Analisis AI pada Laga Ini</h3>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+                  Pilih pertandingan & unggah video klip atau gunakan skenario preset di panel atas, lalu klik &quot;Jalankan Analisis Video AI&quot; untuk menghasilkan evaluasi taktik dan program latihan pelatih.
                 </p>
               </div>
             )}
@@ -693,14 +708,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           </div>
 
           {selectedMatch && (
-            <div className="grid lg:grid-cols-12 gap-4 sm:gap-6 pt-1 sm:pt-2 items-start">
+            <div className="grid lg:grid-cols-12 gap-3.5 sm:gap-6 pt-1 sm:pt-2 items-start">
               {/* Match Team Stats Editor */}
-              <div className="lg:col-span-5 border border-slate-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-100">
-                  <h3 className="font-display font-bold text-sm text-slate-900">
+              <div className="lg:col-span-5 min-w-0 w-full border border-slate-200 rounded-xl p-3 sm:p-4 space-y-2.5 sm:space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                  <h3 className="font-display font-bold text-xs sm:text-sm text-slate-900 truncate">
                     Statistik Tim Pertandingan
                   </h3>
-                  <span className="text-[11px] font-mono text-slate-500">
+                  <span className="text-[10px] sm:text-[11px] font-mono text-slate-500 shrink-0">
                     {homeTeam?.shortName ?? 'KDG'} vs {awayTeam?.shortName ?? 'TDG'}
                   </span>
                 </div>
@@ -715,7 +730,10 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     { key: 'fouls', label: 'Pelanggaran (Foul)' },
                   ] as const
                 ).map((stat) => (
-                  <div key={stat.key} className="grid grid-cols-3 items-center gap-2 text-xs">
+                  <div
+                    key={stat.key}
+                    className="grid grid-cols-[62px_1fr_62px] sm:grid-cols-[76px_1fr_76px] items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs"
+                  >
                     <input
                       type="number"
                       min={0}
@@ -726,9 +744,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                           teamStats: { home: { [stat.key]: Number(e.target.value) } },
                         })
                       }
-                      className="rounded border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-center"
+                      className="w-full min-w-0 rounded border border-slate-300 px-1.5 sm:px-2.5 py-1.5 font-mono text-xs tabular-nums text-center"
                     />
-                    <span className="text-center font-medium text-slate-600">{stat.label}</span>
+                    <span className="text-center font-medium text-slate-600 leading-tight px-0.5">
+                      {stat.label}
+                    </span>
                     <input
                       type="number"
                       min={0}
@@ -739,20 +759,20 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                           teamStats: { away: { [stat.key]: Number(e.target.value) } },
                         })
                       }
-                      className="rounded border border-slate-300 px-2.5 py-1.5 font-mono tabular-nums text-center"
+                      className="w-full min-w-0 rounded border border-slate-300 px-1.5 sm:px-2.5 py-1.5 font-mono text-xs tabular-nums text-center"
                     />
                   </div>
                 ))}
               </div>
 
               {/* Event Logger: Split Kandang & Tandang + Fast 1-Tap Logging */}
-              <div className="lg:col-span-7 border border-slate-200 rounded-xl p-3.5 sm:p-4 md:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-display font-bold text-sm text-slate-900">
+              <div className="lg:col-span-7 min-w-0 w-full border border-slate-200 rounded-xl p-3 sm:p-4 md:p-5 space-y-3.5 sm:space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-2.5 pb-2 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <h3 className="font-display font-bold text-xs sm:text-sm text-slate-900">
                       Catat Event Pertandingan
                     </h3>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-slate-500 leading-snug mt-0.5">
                       {rapidLogMode
                         ? 'Mode 1-Klik Aktif: pilih jenis event, lalu klik pemain untuk langsung mencatat'
                         : 'Pilih pemain Kandang atau Tandang, lalu klik jenis event untuk mencatat'}
@@ -760,11 +780,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                   </div>
 
                   {/* Mode Switcher */}
-                  <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-[11px] w-full sm:w-auto">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-slate-100 rounded-lg text-[11px] w-full sm:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => setRapidLogMode(false)}
-                      className={`px-2.5 py-1.5 sm:py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap transition-colors text-center ${
+                      className={`min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-md font-semibold cursor-pointer whitespace-nowrap truncate transition-colors text-center ${
                         !rapidLogMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                       }`}
                     >
@@ -773,25 +793,25 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setRapidLogMode(true)}
-                      className={`px-2.5 py-1.5 sm:py-1 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap truncate transition-colors ${
                         rapidLogMode ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'
                       }`}
                     >
-                      <Zap className="w-3 h-3" /> 1-Klik Cepat
+                      <Zap className="w-3 h-3 shrink-0" /> 1-Klik Cepat
                     </button>
                   </div>
                 </div>
 
                 {/* Minute + Quick Search + Note Row */}
-                <div className="grid sm:grid-cols-12 gap-3 text-xs items-end">
-                  <div className="sm:col-span-4">
-                    <label className="block font-semibold text-slate-700 mb-1">Menit Ke-</label>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 text-xs items-end">
+                  <div className="sm:col-span-4 min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Menit Ke-</label>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         disabled={!canEditStats}
                         onClick={() => setEventMinute((m) => Math.max(1, (Number(m) || 1) - 1))}
-                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer shrink-0"
                         title="Kurangi 1 menit"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -803,13 +823,13 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                         disabled={!canEditStats}
                         value={eventMinute}
                         onChange={(e) => setEventMinute(Number(e.target.value))}
-                        className="w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono tabular-nums font-bold text-center"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 px-2 py-1.5 font-mono tabular-nums font-bold text-center"
                       />
                       <button
                         type="button"
                         disabled={!canEditStats}
                         onClick={() => setEventMinute((m) => Math.min(60, (Number(m) || 1) + 1))}
-                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                        className="p-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 cursor-pointer shrink-0"
                         title="Tambah 1 menit"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -817,8 +837,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="sm:col-span-4">
-                    <label className="block font-semibold text-slate-700 mb-1">
+                  <div className="sm:col-span-4 min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">
                       Cari Pemain (# / Nama)
                     </label>
                     <div className="relative">
@@ -828,13 +848,13 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                         value={eventPlayerSearch}
                         onChange={(e) => setEventPlayerSearch(e.target.value)}
                         placeholder="No. punggung atau nama..."
-                        className="w-full rounded-lg border border-slate-300 pl-8 pr-2.5 py-1.5 bg-white"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 pl-8 pr-2.5 py-1.5 bg-white text-xs"
                       />
                     </div>
                   </div>
 
-                  <div className="sm:col-span-4">
-                    <label className="block font-semibold text-slate-700 mb-1">
+                  <div className="sm:col-span-4 min-w-0">
+                    <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">
                       Catatan (Opsional)
                     </label>
                     <input
@@ -843,21 +863,21 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                       value={eventNote}
                       onChange={(e) => setEventNote(e.target.value)}
                       placeholder="Mis. Second post / counter"
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                      className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                     />
                   </div>
                 </div>
 
                 {/* Quick Minute Jump Bar */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="text-slate-500 font-medium mr-1">Menit Cepat:</span>
+                <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-medium mr-0.5">Menit Cepat:</span>
                   {[5, 10, 15, 20, 25, 30, 35, 40].map((mVal) => (
                     <button
                       key={mVal}
                       type="button"
                       disabled={!canEditStats}
                       onClick={() => setEventMinute(mVal)}
-                      className={`px-2 py-0.5 rounded font-mono tabular-nums font-semibold border cursor-pointer disabled:opacity-50 transition-colors ${
+                      className={`px-2 py-1 sm:py-0.5 rounded font-mono tabular-nums font-semibold border cursor-pointer disabled:opacity-50 transition-colors ${
                         eventMinute === mVal
                           ? 'bg-slate-900 text-white border-slate-900'
                           : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -881,7 +901,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                           type="button"
                           disabled={!canEditStats}
                           onClick={() => setEventType(act.type)}
-                          className={`px-2 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-50 ${
+                          className={`min-w-0 px-2 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap truncate transition-colors disabled:opacity-50 ${
                             eventType === act.type ? act.activeClass : act.btnClass
                           }`}
                         >
@@ -893,10 +913,10 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 )}
 
                 {/* Two-Column Split: Kandang (Home) vs Tandang (Away) Players */}
-                <div className="grid md:grid-cols-2 gap-3 pt-1">
+                <div className="grid md:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
                   {/* KANDANG (HOME) */}
-                  <div className="border border-emerald-200/80 rounded-xl p-3 bg-emerald-50/25 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-200/60">
+                  <div className="min-w-0 border border-emerald-200/80 rounded-xl p-2.5 sm:p-3 bg-emerald-50/25 space-y-2 sm:space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 sm:pb-2 border-b border-emerald-200/60">
                       <div className="flex items-center gap-2 min-w-0">
                         {homeTeam && <TeamLogo team={homeTeam} size="sm" />}
                         <div className="min-w-0">
@@ -908,12 +928,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                           </p>
                         </div>
                       </div>
-                      <span className="font-mono tabular-nums font-bold text-base text-emerald-800 shrink-0">
+                      <span className="font-mono tabular-nums font-bold text-sm sm:text-base text-emerald-800 shrink-0">
                         {selectedMatch.homeScore}
                       </span>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-semibold text-emerald-900 mb-1">
                         Dropdown Pemain Kandang
                       </label>
@@ -933,7 +953,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                             }
                           }
                         }}
-                        className="w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50"
+                        className="w-full max-w-full min-w-0 rounded-lg border border-emerald-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50 truncate"
                       >
                         <option value="">-- Pilih Pemain {homeTeam?.shortName ?? 'Kandang'} --</option>
                         {homeRoster.map((p) => {
@@ -949,11 +969,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     </div>
 
                     {homePlayers.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">
+                      <p className="text-xs text-slate-500 py-3 sm:py-4 text-center">
                         Tidak ada pemain kandang ditemukan.
                       </p>
                     ) : (
-                      <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+                      <div className="grid grid-cols-1 gap-1.5 max-h-48 sm:max-h-60 overflow-y-auto pr-0.5">
                         {homePlayers.map((p) => {
                           const isSelected = eventPlayerId === p.id;
                           const isStarter = selectedMatch.homeLineup?.starters?.includes(p.id);
@@ -969,15 +989,15 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                                   void handleQuickRecordEvent(p, eventType);
                                 }
                               }}
-                              className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                              className={`w-full min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg border text-left flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs transition-colors cursor-pointer disabled:opacity-50 ${
                                 isSelected
                                   ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                                   : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/50'
                               }`}
                             >
-                              <span className="flex items-center gap-2 min-w-0">
+                              <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                 <span
-                                  className={`font-mono tabular-nums font-bold text-[11px] w-7 shrink-0 ${
+                                  className={`font-mono tabular-nums font-bold text-[10px] sm:text-[11px] w-6 sm:w-7 shrink-0 ${
                                     isSelected ? 'text-emerald-100' : 'text-emerald-700'
                                   }`}
                                 >
@@ -1001,8 +1021,8 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                   </div>
 
                   {/* TANDANG (AWAY) */}
-                  <div className="border border-indigo-200/80 rounded-xl p-3 bg-indigo-50/25 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-indigo-200/60">
+                  <div className="min-w-0 border border-indigo-200/80 rounded-xl p-2.5 sm:p-3 bg-indigo-50/25 space-y-2 sm:space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-1.5 sm:pb-2 border-b border-indigo-200/60">
                       <div className="flex items-center gap-2 min-w-0">
                         {awayTeam && <TeamLogo team={awayTeam} size="sm" />}
                         <div className="min-w-0">
@@ -1014,12 +1034,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                           </p>
                         </div>
                       </div>
-                      <span className="font-mono tabular-nums font-bold text-base text-indigo-800 shrink-0">
+                      <span className="font-mono tabular-nums font-bold text-sm sm:text-base text-indigo-800 shrink-0">
                         {selectedMatch.awayScore}
                       </span>
                     </div>
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[11px] font-semibold text-indigo-900 mb-1">
                         Dropdown Pemain Tandang
                       </label>
@@ -1039,7 +1059,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                             }
                           }
                         }}
-                        className="w-full rounded-lg border border-indigo-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50"
+                        className="w-full max-w-full min-w-0 rounded-lg border border-indigo-300 bg-white px-2.5 py-2 text-xs text-slate-900 disabled:opacity-50 truncate"
                       >
                         <option value="">-- Pilih Pemain {awayTeam?.shortName ?? 'Tandang'} --</option>
                         {awayRoster.map((p) => {
@@ -1055,11 +1075,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     </div>
 
                     {awayPlayers.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">
+                      <p className="text-xs text-slate-500 py-3 sm:py-4 text-center">
                         Tidak ada pemain tandang ditemukan.
                       </p>
                     ) : (
-                      <div className="grid grid-cols-1 gap-1.5 max-h-60 overflow-y-auto pr-0.5">
+                      <div className="grid grid-cols-1 gap-1.5 max-h-48 sm:max-h-60 overflow-y-auto pr-0.5">
                         {awayPlayers.map((p) => {
                           const isSelected = eventPlayerId === p.id;
                           const isStarter = selectedMatch.awayLineup?.starters?.includes(p.id);
@@ -1075,15 +1095,15 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                                   void handleQuickRecordEvent(p, eventType);
                                 }
                               }}
-                              className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer disabled:opacity-50 ${
+                              className={`w-full min-w-0 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-lg border text-left flex items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs transition-colors cursor-pointer disabled:opacity-50 ${
                                 isSelected
                                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                                   : 'bg-white text-slate-800 border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/50'
                               }`}
                             >
-                              <span className="flex items-center gap-2 min-w-0">
+                              <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                                 <span
-                                  className={`font-mono tabular-nums font-bold text-[11px] w-7 shrink-0 ${
+                                  className={`font-mono tabular-nums font-bold text-[10px] sm:text-[11px] w-6 sm:w-7 shrink-0 ${
                                     isSelected ? 'text-indigo-100' : 'text-indigo-700'
                                   }`}
                                 >
@@ -1109,13 +1129,13 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
                 {/* Standard 2-Step Action Strip (Select Player -> Click 1 of 6 Event Buttons) */}
                 {!rapidLogMode && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="pt-2 border-t border-slate-100 space-y-2 sm:space-y-2.5">
                     {(() => {
                       const activePlayer = eventPlayerId ? playerMap.get(eventPlayerId) : undefined;
                       const isHomePlayer = activePlayer?.teamId === selectedMatch.homeTeamId;
                       return (
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="text-slate-600">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
+                          <span className="text-slate-600 min-w-0 break-words">
                             {activePlayer ? (
                               <>
                                 Pemain Terpilih:{' '}
@@ -1135,14 +1155,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                               'Klik salah satu pemain Kandang atau Tandang di atas, lalu pilih jenis event:'
                             )}
                           </span>
-                          <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                          <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">
                             Menit {eventMinute}&apos;
                           </span>
                         </div>
                       );
                     })()}
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 sm:gap-2">
                       {EVENT_ACTIONS.map((act) => {
                         const activePlayer = eventPlayerId ? playerMap.get(eventPlayerId) : undefined;
                         return (
@@ -1156,7 +1176,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                                 void handleQuickRecordEvent(activePlayer, act.type);
                               }
                             }}
-                            className={`px-3 py-2.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${act.btnClass}`}
+                            className={`min-w-0 px-2 sm:px-3 py-2 sm:py-2.5 rounded-lg border text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap truncate transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${act.btnClass}`}
                           >
                             {act.label}
                           </button>
@@ -1168,11 +1188,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
                 {/* Recorded Events Timeline (Newest First) */}
                 <div className="pt-2 border-t border-slate-100 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-[11px] sm:text-xs">
                     <span className="font-semibold text-slate-700">
                       Riwayat Event Laga ({selectedMatch.events.length})
                     </span>
-                    <span className="text-[11px] text-slate-400">Terbaru di atas</span>
+                    <span className="text-[10px] sm:text-[11px] text-slate-400">Terbaru di atas</span>
                   </div>
 
                   {selectedMatch.events.length === 0 ? (
@@ -1189,10 +1209,10 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                         return (
                           <div
                             key={ev.id}
-                            className="py-2 flex items-center justify-between gap-2 text-xs"
+                            className="py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs"
                           >
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
                                 <strong className="font-mono tabular-nums text-slate-900">
                                   {ev.minute}&apos;
                                 </strong>
@@ -1249,14 +1269,14 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
       {/* TAB 3: FUT PLAYER CARD EDITOR */}
       {subTab === 'fut_editor' && futPreviewPlayer && (
-        <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 grid lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-          <div className="lg:col-span-4 flex flex-col items-center gap-4">
-            <div className="w-full">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Pemain</label>
+        <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-4 min-w-0 w-full flex flex-col items-center gap-3 sm:gap-4">
+            <div className="w-full min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Pilih Pemain</label>
               <select
                 value={futSelectedPlayer?.id ?? ''}
                 onChange={(e) => handleSelectFutPlayer(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+                className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
                 {state.players.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -1268,9 +1288,9 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             <FutCard player={futPreviewPlayer} team={teamMap.get(futPreviewPlayer.teamId)} showDownload />
           </div>
 
-          <div className="lg:col-span-8 space-y-4 sm:space-y-5">
+          <div className="lg:col-span-8 min-w-0 w-full space-y-3.5 sm:space-y-5">
             {!canEditStats && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+              <div className="p-3 sm:p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 text-xs text-amber-900">
                 <span>Masuk sebagai <strong>Tim Statistik</strong> atau <strong>Admin</strong> untuk mengubah rating FUT pemain.</span>
                 <button
                   type="button"
@@ -1282,19 +1302,19 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">Tier Kartu FUT</label>
-              <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-2">
+            <div className="min-w-0">
+              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1.5 sm:mb-2">Tier Kartu FUT</label>
+              <div className="grid grid-cols-4 sm:flex sm:flex-wrap gap-1.5 sm:gap-2">
                 {(['gold', 'emerald', 'totw', 'icon'] as const).map((tier) => (
                   <button
                     key={tier}
                     type="button"
                     disabled={!canEditStats}
                     onClick={() => setFutTier(tier)}
-                    className={`px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-60 text-center ${
+                    className={`min-w-0 px-1.5 sm:px-3.5 py-2 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold border cursor-pointer disabled:opacity-60 text-center truncate transition-colors ${
                       futTier === tier
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-300'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     {tier.toUpperCase()}
@@ -1303,7 +1323,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               </div>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 sm:gap-4">
+            <div className="grid grid-cols-2 gap-2 sm:gap-4">
               {(futSelectedPlayer.position === 'GK'
                 ? [
                     { key: 'pac', label: 'DIV (Diving)' },
@@ -1324,10 +1344,10 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               ).map((attr) => {
                 const k = attr.key as keyof Player['fut']['attributes'];
                 return (
-                  <div key={attr.key} className="border border-slate-200 rounded-xl p-3">
-                    <div className="flex justify-between text-xs font-semibold mb-1.5">
-                      <span className="text-slate-700">{attr.label}</span>
-                      <span className="font-mono text-emerald-700">{futAttrs[k]}</span>
+                  <div key={attr.key} className="min-w-0 border border-slate-200 rounded-xl p-2.5 sm:p-3 bg-slate-50/40">
+                    <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs font-semibold mb-1.5">
+                      <span className="text-slate-700 truncate min-w-0">{attr.label}</span>
+                      <span className="font-mono text-emerald-700 shrink-0 tabular-nums">{futAttrs[k]}</span>
                     </div>
                     <input
                       type="range"
@@ -1336,23 +1356,23 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                       disabled={!canEditStats}
                       value={futAttrs[k]}
                       onChange={(e) => setFutAttrs({ ...futAttrs, [k]: Number(e.target.value) })}
-                      className="w-full accent-emerald-600"
+                      className="w-full accent-emerald-600 cursor-pointer"
                     />
                   </div>
                 );
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 pt-1 sm:pt-2">
               <p className="text-xs text-slate-600">
-                Overall Rating (OVR) dihitung otomatis:{' '}
-                <strong className="font-mono text-base text-slate-900">{futPreviewPlayer.fut.ovr}</strong>
+                Overall Rating (OVR) otomatis:{' '}
+                <strong className="font-mono text-sm sm:text-base text-slate-900">{futPreviewPlayer.fut.ovr}</strong>
               </p>
               <button
                 type="button"
                 disabled={!canEditStats || statsSaving}
                 onClick={handleSaveFut}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold cursor-pointer text-center"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold cursor-pointer text-center"
               >
                 Simpan Atribut FUT
               </button>

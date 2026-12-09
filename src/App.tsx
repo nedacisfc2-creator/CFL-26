@@ -575,7 +575,6 @@ export default function App() {
   const branding = state?.settings.branding;
   const appDisplayName = branding?.appName || 'FutsalPro CFL';
   const headerDisplayTitle = branding?.headerTitle || appDisplayName;
-  const headerAccent = branding?.headerAccentColor || '#059669';
 
   useEffect(() => {
     if (!state) return;
@@ -637,7 +636,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 pb-16 md:pb-0">
       {/* Desktop Top Bar (3-zone strict contract) */}
-      <header className="hidden md:flex sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 lg:px-10 h-16 items-center justify-between gap-8 no-print">
+      <header className="hidden md:flex sticky top-0 z-30 bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 text-white border-b border-emerald-900/30 shadow-sm px-6 lg:px-10 h-16 items-center justify-between gap-8 no-print">
         <button
           type="button"
           onClick={() => setActiveTab('home')}
@@ -648,30 +647,29 @@ export default function App() {
               <img
                 src={branding.headerLogoUrl}
                 alt={headerDisplayTitle}
-                className="w-9 h-9 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                className="w-9 h-9 rounded-lg object-contain bg-white/95 ring-1 ring-white/30 p-0.5 shrink-0"
               />
             ) : (
               <span
-                className="w-8 h-8 rounded-lg text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0"
-                style={{ backgroundColor: headerAccent }}
+                className="w-8 h-8 rounded-lg bg-white/15 border border-white/25 text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0 shadow-xs"
               >
                 {headerDisplayTitle.slice(0, 2).toUpperCase()}
               </span>
             )
           )}
           <span className="leading-tight">
-            <span className="block font-display text-base lg:text-lg font-extrabold tracking-tight text-slate-900">
+            <span className="block font-display text-base lg:text-lg font-extrabold tracking-tight text-white">
               {headerDisplayTitle}
             </span>
             {branding?.appShortTagline && (
-              <span className="block text-[10px] font-medium text-slate-500">
+              <span className="block text-[10px] font-medium text-emerald-100/90">
                 {branding.appShortTagline}
               </span>
             )}
           </span>
         </button>
 
-        <nav className="flex items-center gap-6 text-sm font-medium text-slate-600">
+        <nav className="flex items-center gap-6 text-sm font-medium text-emerald-100/90">
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -679,10 +677,9 @@ export default function App() {
               onClick={() => setActiveTab(item.id)}
               className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
                 activeTab === item.id
-                  ? 'text-slate-900 font-semibold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'text-white font-semibold border-emerald-300'
+                  : 'border-transparent text-emerald-100/85 hover:text-white'
               }`}
-              style={activeTab === item.id ? { borderBottomColor: headerAccent } : undefined}
             >
               {item.label}
             </button>
@@ -694,7 +691,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              className="px-4 py-2 rounded-lg bg-emerald-950/45 hover:bg-emerald-950/65 text-white border border-white/20 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               Keluar · {session.role.toUpperCase()}
             </button>
@@ -702,8 +699,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuthModalOpen(true)}
-              className="px-4 py-2 rounded-lg text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-90 inline-flex items-center gap-1.5"
-              style={{ backgroundColor: headerAccent }}
+              className="px-4 py-2 rounded-lg bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors shadow-xs inline-flex items-center gap-1.5"
             >
               <LogIn className="w-3.5 h-3.5" />
               Log In
@@ -713,7 +709,7 @@ export default function App() {
       </header>
 
       {/* Mobile Compact Top Bar */}
-      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3.5 h-12 flex items-center justify-between gap-2.5 no-print">
+      <header className="md:hidden sticky top-0 z-30 bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700 text-white border-b border-emerald-900/30 shadow-sm px-3.5 h-12 flex items-center justify-between gap-2.5 no-print">
         <button
           type="button"
           onClick={() => setActiveTab('home')}
@@ -724,18 +720,17 @@ export default function App() {
               <img
                 src={branding.headerLogoUrl}
                 alt={headerDisplayTitle}
-                className="w-7 h-7 rounded-md object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                className="w-7 h-7 rounded-md object-contain bg-white/95 ring-1 ring-white/30 p-0.5 shrink-0"
               />
             ) : (
               <span
-                className="w-7 h-7 rounded-md text-white font-display text-[11px] font-extrabold flex items-center justify-center shrink-0"
-                style={{ backgroundColor: headerAccent }}
+                className="w-7 h-7 rounded-md bg-white/15 border border-white/25 text-white font-display text-[11px] font-extrabold flex items-center justify-center shrink-0"
               >
                 {headerDisplayTitle.slice(0, 2).toUpperCase()}
               </span>
             )
           )}
-          <span className="font-display text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate max-w-[175px]">
+          <span className="font-display text-sm sm:text-base font-extrabold tracking-tight text-white truncate max-w-[175px]">
             {headerDisplayTitle}
           </span>
         </button>
@@ -743,7 +738,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleLogout}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-emerald-950/45 hover:bg-emerald-950/65 text-white border border-white/20 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             Keluar ({session.role.toUpperCase()})
           </button>
@@ -751,8 +746,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setAuthModalOpen(true)}
-            className="px-3 py-1.5 rounded-lg text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5"
-            style={{ backgroundColor: headerAccent }}
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-900 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer shadow-xs inline-flex items-center gap-1.5"
           >
             <LogIn className="w-3.5 h-3.5" />
             Log In
