@@ -6,9 +6,14 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderOpen,
   Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
+  RectangleHorizontal,
   RefreshCw,
   Share2,
   Sparkles,
@@ -30,8 +35,10 @@ import type {
 import {
   clearInMemoryDriveSession,
   deleteDriveFile,
+  DRIVE_ENABLE_API_URL,
   getInMemoryDriveProfile,
   getInMemoryDriveToken,
+  isDriveApiDisabledMessage,
   setDriveFilePublicSharing,
   signInForDriveAccess,
   subscribeDriveAuthChange,
@@ -41,9 +48,128 @@ import {
 import { CLOUD_ADMIN_TOKEN, safeReadJson } from '../utils/api';
 import { GoogleDriveButton } from './GoogleDriveButton';
 
+interface GoogleDriveSyncCardProps {
+  autoSyncEnabled?: boolean;
+  onToggleAutoSync?: (enabled: boolean) => void;
+  autoSyncLabel?: string;
+  onConnected?: (profile: DriveAuthProfile) => void;
+  onError?: (message: string) => void;
+}
+
+export const GoogleDriveSyncCard: React.FC<GoogleDriveSyncCardProps> = ({
+  autoSyncEnabled,
+  onToggleAutoSync,
+  autoSyncLabel = 'Sinkronkan Otomatis Hasil Analisis ke Google Drive',
+  onConnected,
+  onError,
+}) => {
+  const [driveToken, setDriveToken] = useState<string | null>(() => getInMemoryDriveToken());
+  const [driveProfile, setDriveProfile] = useState<DriveAuthProfile | null>(() =>
+    getInMemoryDriveProfile()
+  );
+  const [driveAuthLoading, setDriveAuthLoading] = useState(false);
+
+  useEffect(() => {
+    return subscribeDriveAuthChange(() => {
+      setDriveToken(getInMemoryDriveToken());
+      setDriveProfile(getInMemoryDriveProfile());
+    });
+  }, []);
+
+  const handleConnect = async (linkAlternativeAccount: boolean) => {
+    setDriveAuthLoading(true);
+    try {
+      const res = await signInForDriveAccess({ linkAlternativeAccount });
+      onConnected?.(res.profile);
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : 'Gagal menghubungkan akun Google Drive.');
+    } finally {
+      setDriveAuthLoading(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FolderOpen className="w-4 h-4 text-emerald-700 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-slate-900">Sinkronisasi Google Drive</p>
+            <p className="text-[11px] text-slate-500 truncate">
+              {driveToken && driveProfile
+                ? `${driveProfile.accountType === 'admin' ? 'Drive Admin' : 'Drive Tertaut'}: ${driveProfile.email}`
+                : 'Belum terhubung — aktif untuk Kamera Live, Unggah File & Skenario'}
+            </p>
+          </div>
+        </div>
+        {driveToken && (
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+            Terhubung
+          </span>
+        )}
+      </div>
+
+      {typeof autoSyncEnabled === 'boolean' && onToggleAutoSync && (
+        <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer pt-0.5">
+          <span className="text-slate-700 font-medium">{autoSyncLabel}</span>
+          <input
+            type="checkbox"
+            checked={autoSyncEnabled}
+            onChange={(e) => onToggleAutoSync(e.target.checked)}
+            className="w-4 h-4 accent-emerald-600 cursor-pointer"
+          />
+        </label>
+      )}
+
+      {!driveToken || !driveProfile ? (
+        <div className="flex flex-col sm:flex-row gap-2">
+          <GoogleDriveButton
+            label={driveAuthLoading ? 'Menghubungkan...' : 'Sign in with Google'}
+            disabled={driveAuthLoading}
+            onClick={() => handleConnect(false)}
+            className="flex-1"
+          />
+          <button
+            type="button"
+            disabled={driveAuthLoading}
+            onClick={() => handleConnect(true)}
+            className="px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            Tautkan Akun Lain
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={driveAuthLoading}
+            onClick={() => handleConnect(true)}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Tautkan Akun Drive Lain
+          </button>
+          <button
+            type="button"
+            onClick={() => clearInMemoryDriveSession()}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-red-600 hover:border-red-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Unlink className="w-3 h-3" />
+            Putuskan
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface LiveCameraObservationProps {
-  selectedMatch: Match | undefined;
-  focusTeam: Team | undefined;
+  matchId: string;
+  matchLabel: string;
+  isCustomMatch: boolean;
+  focusTeamId?: string;
+  focusTeamName: string;
   tacticalPrompt: string;
   session: AuthSession | null;
   token: string | null;
@@ -72,8 +198,11 @@ function formatBytes(bytes?: number): string {
 }
 
 export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
-  selectedMatch,
-  focusTeam,
+  matchId,
+  matchLabel,
+  isCustomMatch,
+  focusTeamId,
+  focusTeamName,
   tacticalPrompt,
   session,
   token,
@@ -83,15 +212,21 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
   onAnalysisGenerated,
   onVideoArchived,
 }) => {
+  const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const elapsedRef = useRef<number>(0);
   const isObservingRef = useRef<boolean>(false);
+  const liveCaptionsRef = useRef<LiveObservationCaption[]>(liveCaptions);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [isLandscapeMode, setIsLandscapeMode] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [videoFitMode, setVideoFitMode] = useState<'cover' | 'contain'>('cover');
+  const [showCameraOverlay, setShowCameraOverlay] = useState(true);
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [autoObserve, setAutoObserve] = useState(true);
@@ -114,21 +249,36 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
   } | null>(null);
 
   const [driveToken, setDriveToken] = useState<string | null>(() => getInMemoryDriveToken());
-  const [driveProfile, setDriveProfile] = useState<DriveAuthProfile | null>(() =>
-    getInMemoryDriveProfile()
-  );
   const [driveAuthLoading, setDriveAuthLoading] = useState(false);
 
   useEffect(() => {
     return subscribeDriveAuthChange(() => {
       setDriveToken(getInMemoryDriveToken());
-      setDriveProfile(getInMemoryDriveProfile());
     });
   }, []);
 
   useEffect(() => {
     elapsedRef.current = elapsedSec;
   }, [elapsedSec]);
+
+  useEffect(() => {
+    liveCaptionsRef.current = liveCaptions;
+  }, [liveCaptions]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+        try {
+          (screen.orientation as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // ignore
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -145,6 +295,11 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       if (recordedPreviewUrl) {
         URL.revokeObjectURL(recordedPreviewUrl);
       }
+      try {
+        (screen.orientation as { unlock?: () => void })?.unlock?.();
+      } catch {
+        // ignore
+      }
     };
   }, [recordedPreviewUrl]);
 
@@ -157,28 +312,47 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       videoRef.current.srcObject = null;
     }
     setCameraActive(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+    setIsFullscreen(false);
   }, []);
 
   const startCamera = useCallback(
-    async (mode: 'environment' | 'user' = facingMode) => {
+    async (mode: 'environment' | 'user' = facingMode, landscape: boolean = isLandscapeMode) => {
       setCameraError(null);
       setStatusMessage(null);
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Peramban atau perangkat ini tidak mendukung akses kamera live.');
         return;
       }
-      stopCameraTracks();
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      const videoConstraints: MediaTrackConstraints = landscape
+        ? {
+            facingMode: { ideal: mode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            aspectRatio: { ideal: 16 / 9 },
+          }
+        : {
+            facingMode: { ideal: mode },
+            width: { ideal: 960 },
+            height: { ideal: 720 },
+          };
       try {
         let stream: MediaStream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            video: videoConstraints,
             audio: true,
           });
         } catch {
           // Fallback without audio if microphone is unavailable or denied
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            video: videoConstraints,
             audio: false,
           });
         }
@@ -193,14 +367,68 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         setCameraError(`Izin kamera ditolak atau tidak tersedia: ${msg}`);
       }
     },
-    [facingMode, stopCameraTracks]
+    [facingMode, isLandscapeMode]
   );
 
   const handleFlipCamera = async () => {
     const nextMode = facingMode === 'environment' ? 'user' : 'environment';
     setFacingMode(nextMode);
     if (cameraActive && !isRecording) {
-      await startCamera(nextMode);
+      await startCamera(nextMode, isLandscapeMode);
+    }
+  };
+
+  const handleToggleLandscape = async () => {
+    const nextLandscape = !isLandscapeMode;
+    setIsLandscapeMode(nextLandscape);
+    const videoTrack = streamRef.current?.getVideoTracks()?.[0];
+    if (videoTrack) {
+      try {
+        await videoTrack.applyConstraints(
+          nextLandscape
+            ? { width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } }
+            : { width: { ideal: 960 }, height: { ideal: 720 } }
+        );
+      } catch {
+        // ignore if device driver ignores live constraint change
+      }
+    }
+    if (isFullscreen && nextLandscape) {
+      try {
+        await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape');
+      } catch {
+        // ignore unsupported browser orientation lock
+      }
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    const entering = !isFullscreen;
+    setIsFullscreen(entering);
+    if (entering) {
+      setIsLandscapeMode(true);
+      setVideoFitMode('contain');
+      if (viewportContainerRef.current?.requestFullscreen) {
+        try {
+          await viewportContainerRef.current.requestFullscreen();
+        } catch {
+          // Fallback CSS fixed fullscreen overlay handles iOS Safari / restricted iframes
+        }
+      }
+      try {
+        await (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape');
+      } catch {
+        // ignore unsupported orientation lock
+      }
+    } else {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.().catch(() => {});
+      }
+      try {
+        (screen.orientation as { unlock?: () => void })?.unlock?.();
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -235,11 +463,13 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         body: JSON.stringify({
           frameBase64,
           mimeType: 'image/jpeg',
-          matchId: selectedMatch?.id,
-          focusTeamId: focusTeam?.id,
+          matchId,
+          customMatchLabel: isCustomMatch ? matchLabel : undefined,
+          focusTeamId,
+          focusTeamName,
           tacticalPrompt,
           elapsedSec: elapsedRef.current,
-          recentCaptions: liveCaptions.slice(-4),
+          recentCaptions: liveCaptionsRef.current.slice(-4),
         }),
       });
       const data = await safeReadJson<{ caption?: LiveObservationCaption; error?: string }>(res);
@@ -258,10 +488,12 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
     }
   }, [
     cameraActive,
-    focusTeam?.id,
-    liveCaptions,
+    focusTeamId,
+    focusTeamName,
+    isCustomMatch,
+    matchId,
+    matchLabel,
     onAddLiveCaption,
-    selectedMatch?.id,
     tacticalPrompt,
     token,
   ]);
@@ -275,19 +507,26 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
     return () => window.clearInterval(timer);
   }, [isRecording]);
 
-  // Auto live frame observation interval while camera is active & autoObserve is enabled
+  // Auto live frame observation loop while camera is active & autoObserve is enabled
   useEffect(() => {
     if (!cameraActive || !autoObserve) return;
-    // Observe initial frame immediately after stream stabilizes
-    const initialTimeout = window.setTimeout(() => {
-      void captureAndObserveFrame();
-    }, 900);
-    const interval = window.setInterval(() => {
-      void captureAndObserveFrame();
-    }, 5500);
+    let cancelled = false;
+    let timerId: number | undefined;
+
+    const scheduleNext = (delayMs: number) => {
+      timerId = window.setTimeout(async () => {
+        if (cancelled) return;
+        await captureAndObserveFrame();
+        if (!cancelled) {
+          scheduleNext(4000);
+        }
+      }, delayMs);
+    };
+
+    scheduleNext(650);
     return () => {
-      window.clearTimeout(initialTimeout);
-      window.clearInterval(interval);
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
     };
   }, [cameraActive, autoObserve, captureAndObserveFrame]);
 
@@ -304,7 +543,7 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       }
     ) => {
       const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-      const safeMatchSlug = (selectedMatch?.roundLabel || 'CFL-Live')
+      const safeMatchSlug = (matchLabel || 'CFL-Live')
         .replace(/[^a-zA-Z0-9_-]+/g, '_')
         .slice(0, 32);
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -313,7 +552,7 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       const driveRes = await uploadAnalysisVideoToDrive({
         blob,
         fileName,
-        description: `${meta.title}\n\nRingkasan AI:\n${meta.summary}\n\nKeterangan Live:\n${meta.captions
+        description: `${meta.title}\nLaga: ${matchLabel}\nTim Fokus: ${focusTeamName}\n\nRingkasan AI:\n${meta.summary}\n\nKeterangan Live:\n${meta.captions
           .map((c) => `[${c.timestampLabel}] ${c.headline}: ${c.detailCaption}`)
           .join('\n')}`,
         sharePublicly: shareOnSave,
@@ -321,8 +560,10 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
 
       const archivePayload: VideoAnalysisRecord = {
         id: `va-${Date.now()}`,
-        matchId: selectedMatch?.id ?? '',
-        focusTeamId: focusTeam?.id,
+        matchId: matchId || 'custom',
+        customMatchLabel: isCustomMatch ? matchLabel : undefined,
+        focusTeamId,
+        focusTeamName,
         title: meta.title,
         sourceMode: 'live_camera',
         recordedDurationSec: durationSec,
@@ -345,13 +586,31 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         isPublic: shareOnSave,
       };
 
-      await onVideoArchived(archivePayload);
-      setPendingArchiveRecord(null);
-      setStatusMessage(
-        `Video analisis berhasil disimpan ke ${driveRes.accountName} (${driveRes.fileName}).`
-      );
+      if (token) {
+        await onVideoArchived(archivePayload);
+        setPendingArchiveRecord(null);
+        setStatusMessage(
+          `Video analisis berhasil disimpan ke ${driveRes.accountName} (${driveRes.fileName}).`
+        );
+      } else {
+        setPendingArchiveRecord(null);
+        setStatusMessage(
+          `Video tersimpan ke Google Drive Anda (${driveRes.fileName}). Masuk sebagai Admin/Tim untuk menyimpannya ke arsip turnamen.`
+        );
+      }
     },
-    [focusTeam?.id, onVideoArchived, selectedMatch?.id, selectedMatch?.roundLabel, session?.label, session?.role, shareOnSave]
+    [
+      focusTeamId,
+      focusTeamName,
+      isCustomMatch,
+      matchId,
+      matchLabel,
+      onVideoArchived,
+      session?.label,
+      session?.role,
+      shareOnSave,
+      token,
+    ]
   );
 
   const finalizeRecording = useCallback(
@@ -360,14 +619,14 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       setCameraError(null);
       setStatusMessage('Menyusun laporan analisis AI & menyiapkan penyimpanan video...');
       try {
-        const captionsSnapshot = [...liveCaptions];
+        const captionsSnapshot = [...liveCaptionsRef.current];
         const aiRes = await onAnalysisGenerated({
           blob,
           durationSec,
           captions: captionsSnapshot,
         });
 
-        const title = `Pengamatan Live AI · ${selectedMatch?.roundLabel || 'Laga CFL'} (${formatDuration(
+        const title = `Pengamatan Live AI · ${matchLabel || 'Laga CFL'} (${formatDuration(
           durationSec
         )})`;
         const summary =
@@ -404,7 +663,7 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         setSavingWorkflow(false);
       }
     },
-    [autoSaveDrive, liveCaptions, onAnalysisGenerated, selectedMatch?.roundLabel, uploadBlobAndSaveArchive]
+    [autoSaveDrive, matchLabel, onAnalysisGenerated, uploadBlobAndSaveArchive]
   );
 
   const handleStartRecording = async () => {
@@ -498,7 +757,7 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
     setCameraError(null);
     try {
       const meta = pendingArchiveRecord ?? {
-        title: `Pengamatan Live AI · ${selectedMatch?.roundLabel || 'Laga CFL'} (${formatDuration(
+        title: `Pengamatan Live AI · ${matchLabel || 'Laga CFL'} (${formatDuration(
           recordedDuration
         )})`,
         summary:
@@ -518,17 +777,29 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
   };
 
   const latestCaption = liveCaptions[liveCaptions.length - 1];
+  const recentPreviousCaptions = liveCaptions.slice(-3, -1);
 
   return (
     <div className="space-y-3">
-      {/* Live Camera Viewport + Immediate Detail Overlay */}
-      <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 aspect-[4/3] sm:aspect-video">
+      {/* Live Camera Viewport (supports Landscape & Full Screen + Live Tactical Overlay) */}
+      <div
+        ref={viewportContainerRef}
+        className={
+          isFullscreen
+            ? 'fixed inset-0 z-50 bg-slate-950 flex items-center justify-center overflow-hidden'
+            : `relative rounded-xl overflow-hidden bg-slate-950 border border-slate-800 ${
+                isLandscapeMode ? 'aspect-video' : 'aspect-[4/3] sm:aspect-video'
+              }`
+        }
+      >
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted
-          className={`w-full h-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
+          className={`w-full h-full ${
+            isFullscreen && videoFitMode === 'contain' ? 'object-contain' : 'object-cover'
+          } ${cameraActive ? 'block' : 'hidden'}`}
         />
 
         {!cameraActive && (
@@ -539,57 +810,116 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
             <div className="space-y-1 max-w-xs">
               <p className="text-xs sm:text-sm font-semibold text-white">Kamera Live Pengamatan AI</p>
               <p className="text-[11px] text-slate-400 leading-snug">
-                Nyalakan kamera untuk analisis pertandingan real-time dengan detail keterangan otomatis & simpan rekaman ke Google Drive.
+                Nyalakan kamera untuk analisis live dengan detail keterangan di layar, mode landscape & full screen, serta simpan ke Google Drive.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => startCamera(facingMode)}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              Aktifkan Kamera Live
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => startCamera(facingMode, isLandscapeMode)}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                Aktifkan Kamera Live
+              </button>
+              {isFullscreen && (
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  Keluar Full Screen
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Top Bar Status Overlay */}
+        {/* Top Bar Status & Camera Mode Controls */}
         {cameraActive && (
-          <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 pointer-events-none">
-            <div className="flex items-center gap-1.5 pointer-events-auto">
-              <span
-                className={`px-2 py-1 rounded-md text-[10px] font-bold font-mono tracking-wide uppercase inline-flex items-center gap-1 ${
-                  isRecording
-                    ? 'bg-red-600 text-white'
-                    : 'bg-slate-900/80 text-emerald-300 border border-emerald-500/40'
-                }`}
-              >
-                {isRecording ? `REC ${formatDuration(elapsedSec)}` : 'KAMERA LIVE'}
-              </span>
-              {observingFrame && (
-                <span className="px-2 py-1 rounded-md bg-indigo-600/90 text-white text-[10px] font-semibold inline-flex items-center gap-1">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Mengamati...
+          <div className="absolute top-0 inset-x-0 p-2.5 sm:p-3 bg-gradient-to-b from-black/80 via-black/45 to-transparent flex items-start justify-between gap-2 pointer-events-none">
+            <div className="flex flex-col gap-1 min-w-0 pointer-events-auto">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold font-mono tracking-wide uppercase inline-flex items-center gap-1.5 ${
+                    isRecording
+                      ? 'bg-red-600 text-white'
+                      : 'bg-slate-900/85 text-emerald-300 border border-emerald-500/40'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isRecording ? 'bg-white animate-pulse' : 'bg-emerald-400 animate-pulse'
+                    }`}
+                  />
+                  {isRecording ? `REC ${formatDuration(elapsedSec)}` : 'LIVE AI'}
                 </span>
-              )}
+                {observingFrame && (
+                  <span className="px-2 py-1 rounded-md bg-indigo-600/90 text-white text-[10px] font-semibold inline-flex items-center gap-1">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Menganalisis...
+                  </span>
+                )}
+                {liveCaptions.length > 0 && (
+                  <span className="px-2 py-1 rounded-md bg-slate-900/75 text-slate-200 text-[10px] font-mono tabular-nums">
+                    {liveCaptions.length} Keterangan
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] sm:text-[11px] text-slate-200 font-medium truncate max-w-[210px] sm:max-w-md drop-shadow-xs">
+                {matchLabel} · Fokus: {focusTeamName}
+              </p>
             </div>
 
-            <div className="flex items-center gap-1.5 pointer-events-auto">
+            <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCameraOverlay((prev) => !prev)}
+                title={showCameraOverlay ? 'Sembunyikan Detail di Layar' : 'Tampilkan Detail di Layar'}
+                className={`p-2 sm:p-1.5 rounded-lg border text-white cursor-pointer ${
+                  showCameraOverlay
+                    ? 'bg-indigo-600/85 border-indigo-400/50'
+                    : 'bg-slate-900/80 border-white/15 hover:bg-slate-800'
+                }`}
+              >
+                {showCameraOverlay ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleLandscape}
+                title={isLandscapeMode ? 'Mode Landscape (16:9) Aktif' : 'Ubah ke Mode Landscape (16:9)'}
+                className={`p-2 sm:p-1.5 rounded-lg border text-white cursor-pointer ${
+                  isLandscapeMode
+                    ? 'bg-emerald-600/85 border-emerald-400/50'
+                    : 'bg-slate-900/80 border-white/15 hover:bg-slate-800'
+                }`}
+              >
+                <RectangleHorizontal className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 disabled={isRecording}
                 onClick={handleFlipCamera}
                 title="Ganti Kamera Depan/Belakang"
-                className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/15 disabled:opacity-40 cursor-pointer"
+                className="p-2 sm:p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/15 disabled:opacity-40 cursor-pointer"
               >
                 <SwitchCamera className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                title={isFullscreen ? 'Keluar Full Screen' : 'Layar Penuh (Full Screen)'}
+                className="p-2 sm:p-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-white border border-white/15 cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>
               <button
                 type="button"
                 disabled={isRecording}
                 onClick={stopCameraTracks}
                 title="Matikan Kamera"
-                className="p-1.5 rounded-lg bg-slate-900/80 hover:bg-red-700 text-white border border-white/15 disabled:opacity-40 cursor-pointer"
+                className="p-2 sm:p-1.5 rounded-lg bg-slate-900/80 hover:bg-red-700 text-white border border-white/15 disabled:opacity-40 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -597,19 +927,136 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
           </div>
         )}
 
-        {/* Live AI Caption Overlay directly on camera feed */}
-        {cameraActive && latestCaption && (
-          <div className="absolute bottom-2.5 left-2.5 right-2.5 rounded-lg bg-slate-950/85 backdrop-blur-sm border border-white/15 p-2.5 text-white space-y-1">
-            <div className="flex items-center justify-between gap-2 text-[10px]">
-              <span className="font-semibold text-emerald-300 truncate">
-                {latestCaption.detectedEvent} · {latestCaption.headline}
-              </span>
-              <span className="font-mono text-slate-300 shrink-0">{latestCaption.timestampLabel}</span>
-            </div>
-            <p className="text-[11px] leading-snug text-slate-100">{latestCaption.detailCaption}</p>
-            <p className="text-[10px] text-amber-300 leading-snug">
-              Saran Taktik: {latestCaption.tacticalObservation}
-            </p>
+        {/* Live AI Tactical Detail Overlay Directly Inside Camera View */}
+        {cameraActive && showCameraOverlay && (
+          <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-4 bg-gradient-to-t from-slate-950/95 via-slate-950/75 to-transparent text-white space-y-2 pointer-events-none">
+            {/* Compact recent live history ticker in landscape/fullscreen */}
+            {(isFullscreen || isLandscapeMode) && recentPreviousCaptions.length > 0 && (
+              <div className="hidden sm:flex flex-col gap-1 max-w-2xl">
+                {recentPreviousCaptions.map((prevCap) => (
+                  <div
+                    key={prevCap.id}
+                    className="flex items-center gap-2 text-[10px] text-slate-300/90 bg-slate-900/60 border border-white/10 rounded px-2 py-0.5 truncate"
+                  >
+                    <span className="font-mono text-emerald-300 shrink-0">{prevCap.timestampLabel}</span>
+                    <span className="font-semibold text-white shrink-0">{prevCap.detectedEvent}:</span>
+                    <span className="truncate">{prevCap.detailCaption}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {latestCaption ? (
+              <div
+                className={`rounded-xl border p-2.5 sm:p-3 backdrop-blur-xs space-y-1 ${
+                  latestCaption.urgency === 'highlight'
+                    ? 'bg-emerald-950/75 border-emerald-400/40'
+                    : latestCaption.urgency === 'warning'
+                    ? 'bg-amber-950/75 border-amber-400/40'
+                    : 'bg-slate-900/80 border-white/15'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[10px] sm:text-xs">
+                  <span className="font-bold text-emerald-300 truncate">
+                    {latestCaption.detectedEvent} · {latestCaption.headline}
+                  </span>
+                  <span className="font-mono text-slate-300 shrink-0 tabular-nums">
+                    {latestCaption.timestampLabel}
+                  </span>
+                </div>
+                <p
+                  className={`${
+                    isFullscreen ? 'text-xs sm:text-sm' : 'text-[11px] sm:text-xs'
+                  } leading-snug text-slate-100`}
+                >
+                  {latestCaption.detailCaption}
+                </p>
+                <p
+                  className={`${
+                    isFullscreen ? 'text-[11px] sm:text-xs' : 'text-[10px] sm:text-[11px]'
+                  } text-amber-300 leading-snug font-medium`}
+                >
+                  Saran Taktik: {latestCaption.tacticalObservation}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-lg bg-slate-900/75 border border-white/15 px-3 py-2 text-[11px] sm:text-xs text-slate-200 flex items-center gap-2">
+                {observingFrame && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400 shrink-0" />}
+                <span>
+                  {autoObserve
+                    ? 'AI sedang mengamati frame kamera — detail keterangan taktis akan muncul otomatis secara live...'
+                    : 'Mode pengamatan manual aktif. Ketuk "Amati Sekarang" untuk melihat analisis live di layar.'}
+                </span>
+              </div>
+            )}
+
+            {/* Fullscreen Quick Action Bar */}
+            {isFullscreen && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 pointer-events-auto">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isRecording ? (
+                    <button
+                      type="button"
+                      onClick={handleStartRecording}
+                      disabled={savingWorkflow}
+                      className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Rekam & Simpan
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleStopRecording}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                      Hentikan ({formatDuration(elapsedSec)})
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => captureAndObserveFrame()}
+                    disabled={observingFrame || savingWorkflow}
+                    className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Amati Sekarang
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoObserve((p) => !p)}
+                    className={`px-2.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      autoObserve
+                        ? 'bg-emerald-600/80 border-emerald-400/50 text-white'
+                        : 'bg-slate-900/80 border-white/20 text-slate-300'
+                    }`}
+                  >
+                    Auto-Live: {autoObserve ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setVideoFitMode((p) => (p === 'contain' ? 'cover' : 'contain'))}
+                    className="px-2.5 py-2 rounded-lg bg-slate-900/85 border border-white/20 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {videoFitMode === 'contain' ? 'Isi Layar' : 'Tampilan Utuh'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="px-3 py-2 rounded-lg bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    Keluar Full Screen
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -619,7 +1066,7 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         {!cameraActive ? (
           <button
             type="button"
-            onClick={() => startCamera(facingMode)}
+            onClick={() => startCamera(facingMode, isLandscapeMode)}
             className="col-span-2 sm:flex-1 py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5" />
@@ -657,13 +1104,35 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
             <span>{observingFrame ? 'Menganalisis...' : 'Amati Sekarang'}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleToggleLandscape}
+          className={`py-2 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+            isLandscapeMode
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <RectangleHorizontal className="w-3.5 h-3.5" />
+          <span>Landscape</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleToggleFullscreen}
+          className="py-2 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+          <span>Full Screen</span>
+        </button>
       </div>
 
       {/* Live Observation & Auto-Save Options */}
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 sm:p-3 space-y-2 text-[11px] sm:text-xs">
         <label className="flex items-center justify-between gap-2 cursor-pointer">
           <span className="text-slate-700 font-medium">
-            Detail Keterangan Otomatis Live (tiap 5 dtk)
+            Detail Keterangan Otomatis Live (tiap 4 dtk di kamera)
           </span>
           <input
             type="checkbox"
@@ -699,66 +1168,14 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
       </div>
 
       {/* Google Drive Account Connection Box */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <FolderOpen className="w-4 h-4 text-emerald-700 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-900">Penyimpanan Google Drive</p>
-              <p className="text-[11px] text-slate-500 truncate">
-                {driveToken && driveProfile
-                  ? `${driveProfile.accountType === 'admin' ? 'Drive Admin' : 'Drive Tertaut'}: ${driveProfile.email}`
-                  : 'Belum terhubung — video perlu akun Google Drive'}
-              </p>
-            </div>
-          </div>
-          {driveToken && (
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-              Terhubung
-            </span>
-          )}
-        </div>
-
-        {!driveToken || !driveProfile ? (
-          <div className="flex flex-col sm:flex-row gap-2">
-            <GoogleDriveButton
-              label={driveAuthLoading ? 'Menghubungkan...' : 'Sign in with Google'}
-              disabled={driveAuthLoading}
-              onClick={() => handleConnectDrive(false)}
-              className="flex-1"
-            />
-            <button
-              type="button"
-              disabled={driveAuthLoading}
-              onClick={() => handleConnectDrive(true)}
-              className="px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-              Tautkan Akun Lain
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={driveAuthLoading}
-              onClick={() => handleConnectDrive(true)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Tautkan Akun Drive Lain
-            </button>
-            <button
-              type="button"
-              onClick={() => clearInMemoryDriveSession()}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-red-600 hover:border-red-200 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Unlink className="w-3 h-3" />
-              Putuskan
-            </button>
-          </div>
-        )}
-      </div>
+      <GoogleDriveSyncCard
+        onConnected={(profile) =>
+          setStatusMessage(
+            `Terhubung ke Google Drive (${profile.email}) untuk penyimpanan otomatis video analisis.`
+          )
+        }
+        onError={(msg) => setCameraError(msg)}
+      />
 
       {/* Recorded Video Preview & Manual Upload / Download Fallback */}
       {recordedPreviewUrl && recordedBlob && (
@@ -785,13 +1202,13 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
           {pendingArchiveRecord && (
             <button
               type="button"
-              disabled={savingWorkflow}
+              disabled={savingWorkflow || driveAuthLoading}
               onClick={() =>
                 driveToken ? handleUploadPendingToDrive() : handleConnectDrive(false)
               }
               className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              {savingWorkflow ? (
+              {savingWorkflow || driveAuthLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <CloudUpload className="w-3.5 h-3.5" />
@@ -857,8 +1274,32 @@ export const LiveCameraObservationBox: React.FC<LiveCameraObservationProps> = ({
         </div>
       )}
       {cameraError && (
-        <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
-          {cameraError}
+        <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2 break-words">
+          <p>{cameraError}</p>
+          {isDriveApiDisabledMessage(cameraError) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                href={DRIVE_ENABLE_API_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Aktifkan Google Drive API
+              </a>
+              {recordedBlob && pendingArchiveRecord && (
+                <button
+                  type="button"
+                  disabled={savingWorkflow}
+                  onClick={handleUploadPendingToDrive}
+                  className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-red-800 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Coba Sinkronkan Ulang
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1054,8 +1495,19 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
       </div>
 
       {actionError && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
-          {actionError}
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2 break-words">
+          <p>{actionError}</p>
+          {isDriveApiDisabledMessage(actionError) && (
+            <a
+              href={DRIVE_ENABLE_API_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              Aktifkan Google Drive API
+            </a>
+          )}
         </div>
       )}
 
@@ -1089,7 +1541,8 @@ export const DriveVideoArchiveSection: React.FC<DriveVideoArchiveSectionProps> =
                       <p className="text-[11px] font-semibold text-indigo-600 truncate">
                         {m
                           ? `${m.roundLabel} · ${hTeam?.shortName ?? ''} vs ${aTeam?.shortName ?? ''}`
-                          : 'Analisis Video Pertandingan'}
+                          : rec.customMatchLabel || 'Pertandingan Custom'}
+                        {rec.focusTeamName ? ` · Fokus: ${rec.focusTeamName}` : ''}
                       </p>
                       <h3 className="font-display font-bold text-xs sm:text-sm text-slate-900 leading-snug">
                         {rec.title}

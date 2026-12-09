@@ -259,8 +259,10 @@ function toVideoAnalysisDoc(v: VideoAnalysisRecord, updatedAt: string) {
   const isShared = Boolean(v.isShared);
   return stripUndefined({
     id: safeFirestoreId(v.id),
-    matchId: safeFirestoreId(v.matchId),
+    matchId: safeFirestoreId(v.matchId || 'custom'),
+    customMatchLabel: v.customMatchLabel ? clampString(v.customMatchLabel, 160) : undefined,
     focusTeamId: v.focusTeamId ? safeFirestoreId(v.focusTeamId) : undefined,
+    focusTeamName: v.focusTeamName ? clampString(v.focusTeamName, 120) : undefined,
     title: clampString(v.title, 160, 'Analisis Video AI'),
     sourceMode: v.sourceMode || 'live_camera',
     recordedDurationSec:

@@ -295,7 +295,7 @@ service cloud.firestore {
           'createdByLabel', 'summary', 'isShared', 'isPublic', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'matchId', 'focusTeamId', 'title', 'sourceMode', 'recordedDurationSec',
+          'id', 'matchId', 'customMatchLabel', 'focusTeamId', 'focusTeamName', 'title', 'sourceMode', 'recordedDurationSec',
           'createdAt', 'createdByRole', 'createdByLabel', 'summary', 'tacticalFindings',
           'recommendedFocus', 'liveCaptions', 'driveFileId', 'driveFileName', 'driveMimeType',
           'driveSizeBytes', 'driveWebViewLink', 'driveWebContentLink', 'driveAccountType',
@@ -303,7 +303,9 @@ service cloud.firestore {
         ]) &&
         isValidId(data.id) &&
         isValidId(data.matchId) &&
+        (!('customMatchLabel' in data) || (data.customMatchLabel is string && data.customMatchLabel.size() <= 160)) &&
         (!('focusTeamId' in data) || (data.focusTeamId is string && data.focusTeamId.size() <= 128)) &&
+        (!('focusTeamName' in data) || (data.focusTeamName is string && data.focusTeamName.size() <= 120)) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
         data.sourceMode in ['live_camera', 'upload', 'preset'] &&
         (!('recordedDurationSec' in data) || (data.recordedDurationSec is number && data.recordedDurationSec >= 0)) &&
@@ -474,6 +476,7 @@ service cloud.firestore {
       allow get: if isValidId(analysisId) && (isAdmin() || hasStaffRole('stats') || (resource != null && existing().isPublic == true));
       allow list: if isAdmin() || hasStaffRole('stats') || existing().isPublic == true;
       allow create: if isValidId(analysisId) && isVerifiedUser() && isValidVideoAnalysis(incoming()) && (
+        incoming().matchId == 'custom' ||
         exists(/databases/$(database)/documents/matches/$(incoming().matchId)) ||
         existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
       ) && (

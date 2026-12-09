@@ -1148,13 +1148,15 @@ async function startServer(): Promise<void> {
     res.json({ player });
   });
 
-  app.post('/api/ai/observe-live-frame', requireRole(['admin', 'stats', 'team']), async (req, res) => {
+  app.post('/api/ai/observe-live-frame', async (req, res) => {
     try {
       const {
         frameBase64,
         mimeType,
         matchId,
+        customMatchLabel,
         focusTeamId,
+        focusTeamName,
         tacticalPrompt,
         elapsedSec,
         recentCaptions,
@@ -1174,6 +1176,19 @@ async function startServer(): Promise<void> {
       const awayTeam = match ? db.state.teams.find((t) => t.id === match.awayTeamId) : undefined;
       const focusTeam = db.state.teams.find((t) => t.id === focusTeamId) || homeTeam;
 
+      const resolvedMatchTitle =
+        typeof customMatchLabel === 'string' && customMatchLabel.trim()
+          ? customMatchLabel.trim().slice(0, 160)
+          : match
+          ? `${homeTeam?.name ?? 'Tim Kandang'} vs ${awayTeam?.name ?? 'Tim Tandang'} (${match.roundLabel})`
+          : 'Pertandingan Custom / Pengamatan Live';
+      const resolvedFocusTeam =
+        typeof focusTeamName === 'string' && focusTeamName.trim()
+          ? focusTeamName.trim().slice(0, 120)
+          : focusTeam
+          ? `${focusTeam.name} (Formasi ${focusTeam.formation})`
+          : 'Umum (Formasi 1-2-1)';
+
       const sec = Math.max(0, Math.round(Number(elapsedSec) || 0));
       const mm = String(Math.floor(sec / 60)).padStart(2, '0');
       const ss = String(sec % 60).padStart(2, '0');
@@ -1191,8 +1206,8 @@ async function startServer(): Promise<void> {
 Amati frame kamera langsung berikut pada detik ${timestampLabel} dan berikan detail keterangan langsung yang akurat dalam Bahasa Indonesia.
 
 Konteks Pertandingan:
-- Laga: ${homeTeam?.name ?? 'Tim Kandang'} vs ${awayTeam?.name ?? 'Tim Tandang'} (${match?.roundLabel ?? 'Pengamatan Live'})
-- Tim Fokus: ${focusTeam?.name ?? 'Umum'} (Formasi ${focusTeam?.formation ?? '1-2-1'})
+- Laga: ${resolvedMatchTitle}
+- Tim Fokus: ${resolvedFocusTeam}
 - Fokus Pengamatan Pelatih: ${String(tacticalPrompt || 'Posisi pemain, pressing, ruang kosong, dan transisi bola').slice(0, 300)}
 ${priorList ? `- Catatan Detik Sebelumnya: ${priorList}` : ''}
 
@@ -1277,7 +1292,9 @@ Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/geraka
     try {
       const {
         matchId,
+        customMatchLabel,
         focusTeamId,
+        focusTeamName,
         tacticalPrompt,
         clipLabel,
         mediaBase64,
@@ -1289,6 +1306,17 @@ Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/geraka
       const awayTeam = match ? db.state.teams.find((t) => t.id === match.awayTeamId) : undefined;
       const focusTeam = db.state.teams.find((t) => t.id === focusTeamId) || homeTeam;
       const focusPlayers = focusTeam ? db.state.players.filter((p) => p.teamId === focusTeam.id) : [];
+
+      const resolvedCustomMatch =
+        typeof customMatchLabel === 'string' && customMatchLabel.trim()
+          ? customMatchLabel.trim().slice(0, 160)
+          : '';
+      const resolvedFocusTeam =
+        typeof focusTeamName === 'string' && focusTeamName.trim()
+          ? focusTeamName.trim().slice(0, 120)
+          : focusTeam
+          ? `${focusTeam.name} (Formasi: ${focusTeam.formation})`
+          : 'Tim Fokus';
 
       const liveCaptionLog = Array.isArray(liveCaptions) && liveCaptions.length > 0
         ? liveCaptions
@@ -1302,17 +1330,17 @@ Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/geraka
 
       const ai = getAiClient();
       const contextText = `
-Anda adalah Analis Taktik Futsal Profesional & Pelatih Kepala Berlisensi AFC Futsal Level 2 untuk turnamen Ciamis Futsal League (CFL) 2026.
+Anda adalah Analis Taktik Futsal Profesional & Pelatih Kepala Berlisensi AFC Futsal Level 2 untuk turnamen ${db.state.settings.name}.
 Analisis pertandingan atau klip video berikut dalam Bahasa Indonesia yang tajam, taktis, dan dapat langsung dipraktikkan pelatih pelajar SMA/SMK.
 
 Konteks Laga:
-- Pertandingan: ${homeTeam?.name ?? 'Tim A'} (${match?.homeScore ?? 0}) vs ${awayTeam?.name ?? 'Tim B'} (${match?.awayScore ?? 0})
-- Babak: ${match?.roundLabel ?? 'Analisis Umum'}
-- Tim Fokus: ${focusTeam?.name ?? 'Tim Fokus'} (Formasi: ${focusTeam?.formation ?? '1-2-1'})
-- Statistik Laga:
-  Home -> Penguasaan ${match?.teamStats.home.possession ?? 50}%, Shot On Target ${match?.teamStats.home.shotsOnTarget ?? 0}, Akurasi Umpan ${match?.teamStats.home.passAccuracy ?? 80}%, Intercept ${match?.teamStats.home.intercepts ?? 0}, Save ${match?.teamStats.home.saves ?? 0}, Foul ${match?.teamStats.home.fouls ?? 0}
-  Away -> Penguasaan ${match?.teamStats.away.possession ?? 50}%, Shot On Target ${match?.teamStats.away.shotsOnTarget ?? 0}, Akurasi Umpan ${match?.teamStats.away.passAccuracy ?? 80}%, Intercept ${match?.teamStats.away.intercepts ?? 0}, Save ${match?.teamStats.away.saves ?? 0}, Foul ${match?.teamStats.away.fouls ?? 0}
-- Daftar Pemain Tim Fokus: ${focusPlayers.map((p) => `${p.fullName} (#${p.jerseyNumber}, ${p.position}, OVR ${p.fut.ovr})`).join('; ')}
+- Pertandingan: ${resolvedCustomMatch || `${homeTeam?.name ?? 'Tim A'} (${match?.homeScore ?? 0}) vs ${awayTeam?.name ?? 'Tim B'} (${match?.awayScore ?? 0})`}
+- Babak: ${match?.roundLabel ?? (resolvedCustomMatch ? 'Pertandingan Custom / Uji Coba' : 'Analisis Umum')}
+- Tim Fokus: ${resolvedFocusTeam}
+${match ? `- Statistik Laga:
+  Home -> Penguasaan ${match.teamStats.home.possession}%, Shot On Target ${match.teamStats.home.shotsOnTarget}, Akurasi Umpan ${match.teamStats.home.passAccuracy}%, Intercept ${match.teamStats.home.intercepts}, Save ${match.teamStats.home.saves}, Foul ${match.teamStats.home.fouls}
+  Away -> Penguasaan ${match.teamStats.away.possession}%, Shot On Target ${match.teamStats.away.shotsOnTarget}, Akurasi Umpan ${match.teamStats.away.passAccuracy}%, Intercept ${match.teamStats.away.intercepts}, Save ${match.teamStats.away.saves}, Foul ${match.teamStats.away.fouls}` : '- Mode Laga Custom: Analisis berbasis pengamatan video / catatan taktik.'}
+${focusPlayers.length > 0 ? `- Daftar Pemain Tim Fokus: ${focusPlayers.map((p) => `${p.fullName} (#${p.jerseyNumber}, ${p.position}, OVR ${p.fut.ovr})`).join('; ')}` : ''}
 - Klip/Sumber Analisis: ${clipLabel || 'Rekaman Video Pertandingan'}
 - Catatan Tambahan Pelatih/Analis: ${tacticalPrompt || 'Evaluasi transisi menyerang ke bertahan, efektivitas penyelesaian akhir, dan disiplin pressing.'}
 ${liveCaptionLog ? `\nLog Pengamatan Kamera Live:\n${liveCaptionLog}` : ''}
@@ -1416,8 +1444,9 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
   app.post('/api/video-analyses', requireRole(['admin', 'stats', 'team']), (req, res) => {
     const session = getSession(req)!;
     const body = req.body ?? {};
-    const matchId = String(body.matchId || '').trim();
-    if (!matchId || !db.state.matches.some((m) => m.id === matchId)) {
+    const rawMatchId = String(body.matchId || '').trim() || 'custom';
+    const isCustomMatch = rawMatchId === 'custom';
+    if (!isCustomMatch && !db.state.matches.some((m) => m.id === rawMatchId)) {
       res.status(400).json({ error: 'Pertandingan tujuan arsip video tidak ditemukan.' });
       return;
     }
@@ -1439,8 +1468,16 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
     const nowIso = new Date().toISOString();
     const record: VideoAnalysisRecord = {
       id: `va-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
-      matchId,
+      matchId: rawMatchId,
+      customMatchLabel:
+        typeof body.customMatchLabel === 'string' && body.customMatchLabel.trim()
+          ? body.customMatchLabel.trim().slice(0, 160)
+          : undefined,
       focusTeamId: typeof body.focusTeamId === 'string' && body.focusTeamId ? body.focusTeamId : undefined,
+      focusTeamName:
+        typeof body.focusTeamName === 'string' && body.focusTeamName.trim()
+          ? body.focusTeamName.trim().slice(0, 120)
+          : undefined,
       title: String(body.title || 'Rekaman Analisis AI Laga').trim().slice(0, 160),
       sourceMode:
         body.sourceMode === 'live_camera' || body.sourceMode === 'upload'

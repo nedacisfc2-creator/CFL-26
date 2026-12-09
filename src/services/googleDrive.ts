@@ -1,3 +1,4 @@
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   clearInMemoryDriveSession,
   getInMemoryDriveProfile,
@@ -6,10 +7,30 @@ import {
   subscribeDriveAuthChange,
   type DriveAuthProfile,
 } from '../firebase';
+import type { MatchAIAnalysis } from '../types';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const APP_FOLDER_NAME = 'FutsalPro CFL - Analisis Video AI';
+
+const PROJECT_REF =
+  (firebaseConfig as { messagingSenderId?: string; projectId?: string }).messagingSenderId ||
+  firebaseConfig.projectId;
+
+export const DRIVE_ENABLE_API_URL = `https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=${encodeURIComponent(
+  PROJECT_REF
+)}`;
+
+export function isDriveApiDisabledMessage(msg: string | null | undefined): boolean {
+  if (!msg) return false;
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('drive.googleapis.com') ||
+    lower.includes('has not been used in project') ||
+    lower.includes('is disabled') ||
+    lower.includes('belum diaktifkan')
+  );
+}
 
 export interface DriveUploadResult {
   fileId: string;
@@ -47,7 +68,17 @@ async function parseDriveError(res: Response): Promise<string> {
   }
   try {
     const data = (await res.json()) as { error?: { message?: string } };
-    if (data?.error?.message) return data.error.message;
+    const rawMsg = data?.error?.message || '';
+    if (rawMsg) {
+      if (
+        rawMsg.includes('has not been used in project') ||
+        rawMsg.includes('it is disabled') ||
+        rawMsg.includes('accessNotConfigured')
+      ) {
+        return `Google Drive API belum diaktifkan pada proyek Google Cloud (${PROJECT_REF}). Aktifkan Google Drive API melalui tombol di bawah, tunggu 1-2 menit, lalu coba sinkronkan ulang.`;
+      }
+      return rawMsg;
+    }
   } catch {
     // ignore JSON error
   }
@@ -63,7 +94,7 @@ export async function ensureAppDriveFolder(token: string): Promise<string | null
     }
   );
   if (!listRes.ok) {
-    if (listRes.status === 401) {
+    if (listRes.status === 401 || listRes.status === 403) {
       throw new Error(await parseDriveError(listRes));
     }
     return null;
@@ -84,7 +115,12 @@ export async function ensureAppDriveFolder(token: string): Promise<string | null
       mimeType: 'application/vnd.google-apps.folder',
     }),
   });
-  if (!createRes.ok) return null;
+  if (!createRes.ok) {
+    if (createRes.status === 401 || createRes.status === 403) {
+      throw new Error(await parseDriveError(createRes));
+    }
+    return null;
+  }
   const created = (await createRes.json()) as { id?: string };
   return created.id ?? null;
 }
@@ -179,6 +215,96 @@ export async function uploadAnalysisVideoToDrive(params: {
         ? `Google Drive Admin (${safeName || 'CFL'})`
         : `Google Drive Tertaut (${safeName || 'Alternatif'})`,
   };
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildScenarioReportBlob(params: {
+  matchLabel: string;
+  focusTeamName: string;
+  scenarioLabel: string;
+  tacticalPrompt: string;
+  analysis: MatchAIAnalysis;
+}): Blob {
+  const { matchLabel, focusTeamName, scenarioLabel, tacticalPrompt, analysis } = params;
+  const findingsHtml = (analysis.tacticalFindings ?? [])
+    .map((f) => `<li>${escapeHtml(f)}</li>`)
+    .join('');
+  const eventsHtml = (analysis.keyEventsDetected ?? [])
+    .map(
+      (ev) =>
+        `<li><strong>${escapeHtml(ev.timestamp)} — ${escapeHtml(ev.eventType)}:</strong> ${escapeHtml(
+          ev.detail
+        )}</li>`
+    )
+    .join('');
+  const drillsHtml = (analysis.trainingProgram?.drills ?? [])
+    .map(
+      (d) =>
+        `<div class="drill"><h4>${escapeHtml(d.title)} (${d.durationMinutes} mnt · ${escapeHtml(
+          d.focusArea
+        )})</h4><p>${escapeHtml(d.description)}</p><p><strong>Target:</strong> ${escapeHtml(
+          d.targetMetric
+        )}</p></div>`
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>Laporan Analisis AI — ${escapeHtml(matchLabel)}</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; max-width: 820px; margin: 32px auto; padding: 0 20px; line-height: 1.55; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .meta { color: #475569; font-size: 13px; margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
+  h2 { font-size: 16px; margin-top: 22px; color: #1e293b; }
+  .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-top: 10px; }
+  .drill { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
+  .drill h4 { margin: 0 0 4px 0; font-size: 14px; }
+  .drill p { margin: 4px 0; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Laporan Analisis Taktik AI & Program Latihan</h1>
+  <div class="meta">
+    <div><strong>Pertandingan:</strong> ${escapeHtml(matchLabel)}</div>
+    <div><strong>Tim Fokus:</strong> ${escapeHtml(focusTeamName)}</div>
+    <div><strong>Sumber Skenario:</strong> ${escapeHtml(scenarioLabel)}</div>
+    <div><strong>Fokus Utama:</strong> ${escapeHtml(analysis.recommendedFocus)} · ${escapeHtml(
+    new Date(analysis.analyzedAt || Date.now()).toLocaleString('id-ID')
+  )}</div>
+  </div>
+  <div class="box">
+    <h2>Ringkasan Taktik</h2>
+    <p>${escapeHtml(analysis.summary)}</p>
+    <p><strong>Catatan Pengamatan Pelatih:</strong> ${escapeHtml(tacticalPrompt)}</p>
+  </div>
+  <h2>Temuan Taktik</h2>
+  <ul>${findingsHtml}</ul>
+  <h2>Event Kunci Terdeteksi</h2>
+  <ul>${eventsHtml}</ul>
+  ${
+    analysis.trainingProgram
+      ? `<h2>Program Latihan Pelatih: ${escapeHtml(
+          analysis.trainingProgram.sessionTitle
+        )} (${analysis.trainingProgram.totalDurationMinutes} Menit · ${escapeHtml(
+          analysis.trainingProgram.intensityLevel
+        )})</h2>${drillsHtml}<div class="box"><strong>Target Evaluasi Laga Berikutnya:</strong> ${escapeHtml(
+          analysis.trainingProgram.nextMatchTarget
+        )}</div>`
+      : ''
+  }
+</body>
+</html>`;
+
+  return new Blob([html], { type: 'text/html;charset=utf-8' });
 }
 
 export async function setDriveFilePublicSharing(

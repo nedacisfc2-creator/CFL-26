@@ -1,14 +1,18 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
   Camera,
   ClipboardList,
+  CloudUpload,
+  ExternalLink,
   Film,
+  Loader2,
   Lock,
   Minus,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Sliders,
   Upload,
@@ -27,8 +31,20 @@ import type {
 import { FutCard } from './FutCard';
 import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
 import { TeamLogo } from './TeamLogo';
-import { DriveVideoArchiveSection, LiveCameraObservationBox } from './LiveCameraAndDrivePanel';
-import { getInMemoryDriveToken, uploadAnalysisVideoToDrive } from '../services/googleDrive';
+import {
+  DriveVideoArchiveSection,
+  GoogleDriveSyncCard,
+  LiveCameraObservationBox,
+} from './LiveCameraAndDrivePanel';
+import {
+  buildScenarioReportBlob,
+  DRIVE_ENABLE_API_URL,
+  getInMemoryDriveToken,
+  isDriveApiDisabledMessage,
+  signInForDriveAccess,
+  subscribeDriveAuthChange,
+  uploadAnalysisVideoToDrive,
+} from '../services/googleDrive';
 import { CLOUD_ADMIN_TOKEN, safeReadJson } from '../utils/api';
 
 interface AnalyticsAndAIViewProps {
@@ -69,7 +85,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
   const [subTab, setSubTab] = useState<'ai_video' | 'pro_stats' | 'fut_editor'>('ai_video');
   const [aiSourceMode, setAiSourceMode] = useState<'live_camera' | 'upload' | 'preset'>('live_camera');
   const [selectedMatchId, setSelectedMatchId] = useState<string>(state.matches[0]?.id ?? '');
-  const [focusTeamId, setFocusTeamId] = useState<string>(state.teams[0]?.id ?? '');
+  const [aiMatchId, setAiMatchId] = useState<string>(state.matches[0]?.id ?? '__custom__');
+  const [customMatchLabel, setCustomMatchLabel] = useState<string>('');
+  const [focusTeamId, setFocusTeamId] = useState<string>(state.teams[0]?.id ?? '__manual__');
+  const [customFocusTeamName, setCustomFocusTeamName] = useState<string>('');
+  const [customAnalysisResult, setCustomAnalysisResult] = useState<MatchAIAnalysis | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string>(SAMPLE_CLIPS[0].id);
   const [tacticalPrompt, setTacticalPrompt] = useState<string>(SAMPLE_CLIPS[0].prompt);
   const [uploadedMedia, setUploadedMedia] = useState<{
@@ -82,6 +102,27 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiSuccessNote, setAiSuccessNote] = useState<string | null>(null);
+  const [autoSyncDriveNonLive, setAutoSyncDriveNonLive] = useState(true);
+  const [syncingDriveUpload, setSyncingDriveUpload] = useState(false);
+  const [driveConnected, setDriveConnected] = useState(() => Boolean(getInMemoryDriveToken()));
+  const [pendingDriveSync, setPendingDriveSync] = useState<{
+    blob: Blob;
+    fileName: string;
+    description: string;
+    title: string;
+    sourceMode: 'upload' | 'preset';
+    matchId: string;
+    customMatchLabel?: string;
+    focusTeamId?: string;
+    focusTeamName: string;
+    analysis: MatchAIAnalysis;
+  } | null>(null);
+
+  useEffect(() => {
+    return subscribeDriveAuthChange(() => {
+      setDriveConnected(Boolean(getInMemoryDriveToken()));
+    });
+  }, []);
 
   // Pro stats inputs
   const [eventPlayerId, setEventPlayerId] = useState<string>('');
@@ -111,10 +152,27 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     [state.matches, selectedMatchId]
   );
 
-  const focusTeam = useMemo(
-    () => state.teams.find((t) => t.id === focusTeamId) || state.teams[0],
-    [state.teams, focusTeamId]
+  const isCustomAiMatch = aiMatchId === '__custom__' || state.matches.length === 0;
+  const aiSelectedMatch = useMemo(
+    () => (isCustomAiMatch ? undefined : state.matches.find((m) => m.id === aiMatchId) || state.matches[0]),
+    [isCustomAiMatch, state.matches, aiMatchId]
   );
+
+  const isManualFocusTeam = focusTeamId === '__manual__' || state.teams.length === 0;
+  const focusTeam = useMemo(
+    () => (isManualFocusTeam ? undefined : state.teams.find((t) => t.id === focusTeamId) || state.teams[0]),
+    [isManualFocusTeam, state.teams, focusTeamId]
+  );
+
+  const resolvedAiMatchId = aiSelectedMatch ? aiSelectedMatch.id : 'custom';
+  const resolvedAiMatchLabel = aiSelectedMatch
+    ? `${aiSelectedMatch.roundLabel} — ${teamMap.get(aiSelectedMatch.homeTeamId)?.shortName ?? ''} vs ${
+        teamMap.get(aiSelectedMatch.awayTeamId)?.shortName ?? ''
+      }`
+    : customMatchLabel.trim() || 'Pertandingan Custom (Uji Coba)';
+  const resolvedFocusTeamName = focusTeam
+    ? `${focusTeam.name} (${focusTeam.formation})`
+    : customFocusTeamName.trim() || 'Tim Fokus Manual';
 
   const homeTeam = selectedMatch ? teamMap.get(selectedMatch.homeTeamId) : undefined;
   const awayTeam = selectedMatch ? teamMap.get(selectedMatch.awayTeamId) : undefined;
@@ -262,7 +320,6 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
       durationSec: number;
       captions: LiveObservationCaption[];
     }): Promise<{ analysis?: MatchAIAnalysis; error?: string }> => {
-      if (!selectedMatch) return {};
       setAiLoading(true);
       setAiError(null);
       try {
@@ -270,16 +327,21 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            matchId: selectedMatch.id,
+            matchId: resolvedAiMatchId,
+            customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
             focusTeamId: focusTeam?.id,
+            focusTeamName: resolvedFocusTeamName,
             tacticalPrompt,
-            clipLabel: `Kamera Live AI (${params.durationSec} dtk)`,
+            clipLabel: `Kamera Live AI · ${resolvedAiMatchLabel} (${params.durationSec} dtk)`,
             liveCaptions: params.captions,
           }),
         });
         const data = await safeReadJson<{ analysis?: MatchAIAnalysis; error?: string }>(res);
         if (!res.ok) {
           throw new Error(data.error || 'Gagal menyusun analisis AI rekaman live.');
+        }
+        if (!aiSelectedMatch && data.analysis) {
+          setCustomAnalysisResult(data.analysis);
         }
         onRefreshState();
         return { analysis: data.analysis };
@@ -291,58 +353,54 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
         setAiLoading(false);
       }
     },
-    [focusTeam?.id, onRefreshState, selectedMatch, tacticalPrompt]
+    [
+      aiSelectedMatch,
+      focusTeam?.id,
+      onRefreshState,
+      resolvedAiMatchId,
+      resolvedAiMatchLabel,
+      resolvedFocusTeamName,
+      tacticalPrompt,
+    ]
   );
 
-  const handleRunAiAnalysis = async () => {
-    if (!selectedMatch) return;
-    setAiLoading(true);
-    setAiError(null);
-    setAiSuccessNote(null);
-    try {
-      const clipObj = SAMPLE_CLIPS.find((c) => c.id === selectedClipId);
-      const res = await fetch('/api/ai/analyze-match', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          matchId: selectedMatch.id,
-          focusTeamId: focusTeam?.id,
-          tacticalPrompt,
-          clipLabel:
-            aiSourceMode === 'upload' && uploadedMedia
-              ? `Video/Media: ${uploadedMedia.name}`
-              : clipObj?.label,
-          mediaBase64: aiSourceMode === 'upload' ? uploadedMedia?.base64 : undefined,
-          mediaMimeType: aiSourceMode === 'upload' ? uploadedMedia?.mimeType : undefined,
-          liveCaptions: aiSourceMode === 'live_camera' ? liveCaptions : undefined,
-        }),
-      });
-      const data = await safeReadJson<{ analysis?: MatchAIAnalysis; error?: string }>(res);
-      if (!res.ok) {
-        throw new Error(data.error || 'Gagal memproses analisis AI.');
-      }
-
-      // If analyzing an uploaded video and Google Drive is connected, auto-save to Google Drive
-      if (aiSourceMode === 'upload' && uploadedMedia && data.analysis && getInMemoryDriveToken()) {
-        try {
-          const driveRes = await uploadAnalysisVideoToDrive({
-            blob: uploadedMedia.file,
-            fileName: `CFL_AI_${uploadedMedia.name}`,
-            description: `${selectedMatch.roundLabel}\n\n${data.analysis.summary}`,
-            sharePublicly: false,
-          });
+  const executeDriveSyncAndArchive = useCallback(
+    async (payload: {
+      blob: Blob;
+      fileName: string;
+      description: string;
+      title: string;
+      sourceMode: 'upload' | 'preset';
+      matchId: string;
+      customMatchLabel?: string;
+      focusTeamId?: string;
+      focusTeamName: string;
+      analysis: MatchAIAnalysis;
+    }) => {
+      setSyncingDriveUpload(true);
+      setAiError(null);
+      try {
+        const driveRes = await uploadAnalysisVideoToDrive({
+          blob: payload.blob,
+          fileName: payload.fileName,
+          description: payload.description,
+          sharePublicly: false,
+        });
+        if (token) {
           await handleArchiveVideoRecord({
             id: `va-${Date.now()}`,
-            matchId: selectedMatch.id,
-            focusTeamId: focusTeam?.id,
-            title: `Upload Analisis · ${uploadedMedia.name}`,
-            sourceMode: 'upload',
+            matchId: payload.matchId,
+            customMatchLabel: payload.customMatchLabel,
+            focusTeamId: payload.focusTeamId,
+            focusTeamName: payload.focusTeamName,
+            title: payload.title,
+            sourceMode: payload.sourceMode,
             createdAt: new Date().toISOString(),
             createdByRole: session?.role ?? 'admin',
             createdByLabel: session?.label ?? 'Analis CFL',
-            summary: data.analysis.summary,
-            tacticalFindings: data.analysis.tacticalFindings ?? [],
-            recommendedFocus: data.analysis.recommendedFocus ?? 'Evaluasi Taktik',
+            summary: payload.analysis.summary,
+            tacticalFindings: payload.analysis.tacticalFindings ?? [],
+            recommendedFocus: payload.analysis.recommendedFocus ?? 'Evaluasi Taktik',
             liveCaptions: [],
             driveFileId: driveRes.fileId,
             driveFileName: driveRes.fileName,
@@ -355,12 +413,140 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             isShared: false,
             isPublic: false,
           });
-          setAiSuccessNote(`Analisis selesai & video tersimpan ke ${driveRes.accountName}.`);
-        } catch (driveErr) {
-          setAiError(
-            driveErr instanceof Error
-              ? `Analisis selesai, namun unggah ke Google Drive gagal: ${driveErr.message}`
-              : 'Analisis selesai, namun unggah ke Google Drive gagal.'
+          setAiSuccessNote(
+            `Analisis selesai & tersimpan ke ${driveRes.accountName} (${driveRes.fileName}).`
+          );
+        } else {
+          setAiSuccessNote(
+            `Tersimpan ke Google Drive Anda (${driveRes.fileName}). Masuk sebagai Admin/Tim untuk menyinkronkannya ke arsip turnamen.`
+          );
+        }
+        setPendingDriveSync(null);
+      } catch (driveErr) {
+        setPendingDriveSync(payload);
+        setAiError(
+          driveErr instanceof Error
+            ? `Analisis selesai, namun unggah ke Google Drive gagal: ${driveErr.message}`
+            : 'Analisis selesai, namun unggah ke Google Drive gagal.'
+        );
+      } finally {
+        setSyncingDriveUpload(false);
+      }
+    },
+    [handleArchiveVideoRecord, session?.label, session?.role, token]
+  );
+
+  const handleSyncPendingDrive = async () => {
+    if (!pendingDriveSync) return;
+    if (!getInMemoryDriveToken()) {
+      setSyncingDriveUpload(true);
+      setAiError(null);
+      try {
+        await signInForDriveAccess({ linkAlternativeAccount: false });
+      } catch (err) {
+        setSyncingDriveUpload(false);
+        setAiError(
+          err instanceof Error ? err.message : 'Gagal menghubungkan akun Google Drive.'
+        );
+        return;
+      }
+    }
+    await executeDriveSyncAndArchive(pendingDriveSync);
+  };
+
+  const handleRunAiAnalysis = async () => {
+    setAiLoading(true);
+    setAiError(null);
+    setAiSuccessNote(null);
+    setPendingDriveSync(null);
+    try {
+      const clipObj = SAMPLE_CLIPS.find((c) => c.id === selectedClipId);
+      const res = await fetch('/api/ai/analyze-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          matchId: resolvedAiMatchId,
+          customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
+          focusTeamId: focusTeam?.id,
+          focusTeamName: resolvedFocusTeamName,
+          tacticalPrompt,
+          clipLabel:
+            aiSourceMode === 'upload' && uploadedMedia
+              ? `Video/Media: ${uploadedMedia.name}`
+              : aiSourceMode === 'live_camera'
+              ? `Kamera Live AI · ${resolvedAiMatchLabel}`
+              : clipObj?.label,
+          mediaBase64: aiSourceMode === 'upload' ? uploadedMedia?.base64 : undefined,
+          mediaMimeType: aiSourceMode === 'upload' ? uploadedMedia?.mimeType : undefined,
+          liveCaptions: aiSourceMode === 'live_camera' ? liveCaptions : undefined,
+        }),
+      });
+      const data = await safeReadJson<{ analysis?: MatchAIAnalysis; error?: string }>(res);
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal memproses analisis AI.');
+      }
+
+      if (!aiSelectedMatch && data.analysis) {
+        setCustomAnalysisResult(data.analysis);
+      }
+
+      // Synchronize Google Drive across Unggah File and Skenario modes
+      if (aiSourceMode === 'upload' && uploadedMedia && data.analysis) {
+        const uploadPayload = {
+          blob: uploadedMedia.file,
+          fileName: `CFL_AI_${uploadedMedia.name}`,
+          description: `${resolvedAiMatchLabel}\nTim Fokus: ${resolvedFocusTeamName}\n\n${data.analysis.summary}`,
+          title: `Upload Analisis · ${uploadedMedia.name}`,
+          sourceMode: 'upload' as const,
+          matchId: resolvedAiMatchId,
+          customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
+          focusTeamId: focusTeam?.id,
+          focusTeamName: resolvedFocusTeamName,
+          analysis: data.analysis,
+        };
+        if (autoSyncDriveNonLive && getInMemoryDriveToken()) {
+          await executeDriveSyncAndArchive(uploadPayload);
+        } else {
+          setPendingDriveSync(uploadPayload);
+          setAiSuccessNote(
+            autoSyncDriveNonLive
+              ? 'Analisis video selesai! Hubungkan Google Drive di bawah untuk menyinkronkan file media ke Drive.'
+              : 'Analisis video selesai. Anda dapat menyinkronkan file ke Google Drive kapan saja.'
+          );
+        }
+      } else if (aiSourceMode === 'preset' && data.analysis) {
+        const scenarioLabel = clipObj?.label || 'Skenario Taktik Laga';
+        const reportBlob = buildScenarioReportBlob({
+          matchLabel: resolvedAiMatchLabel,
+          focusTeamName: resolvedFocusTeamName,
+          scenarioLabel,
+          tacticalPrompt,
+          analysis: data.analysis,
+        });
+        const safeSlug = (resolvedAiMatchLabel || 'CFL_Skenario')
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .slice(0, 30);
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const presetPayload = {
+          blob: reportBlob,
+          fileName: `CFL_AI_Skenario_${safeSlug}_${stamp}.html`,
+          description: `${resolvedAiMatchLabel} (${scenarioLabel})\nTim Fokus: ${resolvedFocusTeamName}\n\n${data.analysis.summary}`,
+          title: `Laporan Skenario AI · ${scenarioLabel}`,
+          sourceMode: 'preset' as const,
+          matchId: resolvedAiMatchId,
+          customMatchLabel: aiSelectedMatch ? undefined : resolvedAiMatchLabel,
+          focusTeamId: focusTeam?.id,
+          focusTeamName: resolvedFocusTeamName,
+          analysis: data.analysis,
+        };
+        if (autoSyncDriveNonLive && getInMemoryDriveToken()) {
+          await executeDriveSyncAndArchive(presetPayload);
+        } else {
+          setPendingDriveSync(presetPayload);
+          setAiSuccessNote(
+            autoSyncDriveNonLive
+              ? 'Analisis skenario selesai! Hubungkan Google Drive di bawah untuk menyinkronkan laporan ke Drive.'
+              : 'Analisis skenario selesai. Anda dapat menyinkronkan laporan ke Google Drive kapan saja.'
           );
         }
       }
@@ -490,7 +676,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
     }
   };
 
-  const activeAnalysis = selectedMatch?.aiAnalysis;
+  const activeAnalysis = isCustomAiMatch ? customAnalysisResult : aiSelectedMatch?.aiAnalysis;
   const futPreviewPlayer: Player | undefined = futSelectedPlayer
     ? {
         ...futSelectedPlayer,
@@ -567,14 +753,35 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           <div className="lg:col-span-5 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 md:p-6 space-y-3 sm:space-y-4">
             <h2 className="font-display text-sm sm:text-lg font-bold text-slate-900">Pengamatan Video & Laga AI</h2>
 
-            <div className="min-w-0">
-              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Pilih Pertandingan</label>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] sm:text-xs font-semibold text-slate-700">
+                  Pilih Pertandingan
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCustomAiMatch) {
+                      setAiMatchId(state.matches[0]?.id ?? '__custom__');
+                    } else {
+                      setAiMatchId('__custom__');
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                >
+                  {isCustomAiMatch ? 'Pilih dari Jadwal' : '+ Laga Custom'}
+                </button>
+              </div>
               <select
-                value={selectedMatch?.id ?? ''}
+                value={isCustomAiMatch ? '__custom__' : aiSelectedMatch?.id ?? '__custom__'}
                 onChange={(e) => {
-                  setSelectedMatchId(e.target.value);
-                  const m = state.matches.find((x) => x.id === e.target.value);
-                  if (m) setFocusTeamId(m.homeTeamId);
+                  const val = e.target.value;
+                  setAiMatchId(val);
+                  if (val !== '__custom__') {
+                    setSelectedMatchId(val);
+                    const m = state.matches.find((x) => x.id === val);
+                    if (m) setFocusTeamId(m.homeTeamId);
+                  }
                 }}
                 className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
@@ -583,13 +790,41 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     {m.roundLabel} — {teamMap.get(m.homeTeamId)?.shortName} vs {teamMap.get(m.awayTeamId)?.shortName}
                   </option>
                 ))}
+                <option value="__custom__">+ Pertandingan Custom (Isi Manual)...</option>
               </select>
+              {isCustomAiMatch && (
+                <input
+                  type="text"
+                  value={customMatchLabel}
+                  onChange={(e) => setCustomMatchLabel(e.target.value)}
+                  maxLength={160}
+                  placeholder="Isi nama pertandingan custom, misal: Uji Coba SMAN 2 vs SMKN 1"
+                  className="w-full rounded-lg border border-indigo-300 bg-indigo-50/30 px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              )}
             </div>
 
-            <div className="min-w-0">
-              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Tim Fokus Evaluasi Pelatih</label>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] sm:text-xs font-semibold text-slate-700">
+                  Tim Fokus Evaluasi Pelatih
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isManualFocusTeam) {
+                      setFocusTeamId(state.teams[0]?.id ?? '__manual__');
+                    } else {
+                      setFocusTeamId('__manual__');
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-indigo-600 hover:underline cursor-pointer"
+                >
+                  {isManualFocusTeam ? 'Pilih Daftar Tim' : '+ Isi Manual'}
+                </button>
+              </div>
               <select
-                value={focusTeam?.id ?? ''}
+                value={isManualFocusTeam ? '__manual__' : focusTeam?.id ?? '__manual__'}
                 onChange={(e) => setFocusTeamId(e.target.value)}
                 className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
               >
@@ -598,7 +833,18 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                     {t.name} ({t.formation})
                   </option>
                 ))}
+                <option value="__manual__">+ Isi Nama Tim Fokus Manual...</option>
               </select>
+              {isManualFocusTeam && (
+                <input
+                  type="text"
+                  value={customFocusTeamName}
+                  onChange={(e) => setCustomFocusTeamName(e.target.value)}
+                  maxLength={120}
+                  placeholder="Isi nama tim fokus manual, misal: Tim Futsal U-17 Ciamis"
+                  className="w-full rounded-lg border border-indigo-300 bg-indigo-50/30 px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              )}
             </div>
 
             <div className="min-w-0">
@@ -647,8 +893,11 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
             {aiSourceMode === 'live_camera' && (
               <LiveCameraObservationBox
-                selectedMatch={selectedMatch}
-                focusTeam={focusTeam}
+                matchId={resolvedAiMatchId}
+                matchLabel={resolvedAiMatchLabel}
+                isCustomMatch={isCustomAiMatch}
+                focusTeamId={focusTeam?.id}
+                focusTeamName={resolvedFocusTeamName}
                 tacticalPrompt={tacticalPrompt}
                 session={session}
                 token={token}
@@ -720,6 +969,46 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               />
             </div>
 
+            {(aiSourceMode === 'upload' || aiSourceMode === 'preset') && (
+              <div className="space-y-2.5">
+                <GoogleDriveSyncCard
+                  autoSyncEnabled={autoSyncDriveNonLive}
+                  onToggleAutoSync={setAutoSyncDriveNonLive}
+                  autoSyncLabel={
+                    aiSourceMode === 'upload'
+                      ? 'Simpan Otomatis Media Analisis ke Google Drive'
+                      : 'Simpan Otomatis Laporan Skenario ke Google Drive'
+                  }
+                  onConnected={(profile) =>
+                    setAiSuccessNote(
+                      `Terhubung ke Google Drive (${profile.email}) untuk sinkronisasi hasil analisis.`
+                    )
+                  }
+                  onError={(msg) => setAiError(msg)}
+                />
+
+                {pendingDriveSync && (
+                  <button
+                    type="button"
+                    disabled={syncingDriveUpload}
+                    onClick={handleSyncPendingDrive}
+                    className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {syncingDriveUpload ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <CloudUpload className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {driveConnected
+                        ? 'Sinkronkan Hasil ke Google Drive Sekarang'
+                        : 'Hubungkan Drive & Simpan Hasil Analisis'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
             {aiSuccessNote && (
               <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 break-words">
                 {aiSuccessNote}
@@ -727,21 +1016,47 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             )}
 
             {aiError && (
-              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
-                {aiError}
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 space-y-2 break-words">
+                <p>{aiError}</p>
+                {isDriveApiDisabledMessage(aiError) && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <a
+                      href={DRIVE_ENABLE_API_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Aktifkan Google Drive API
+                    </a>
+                    {pendingDriveSync && (
+                      <button
+                        type="button"
+                        disabled={syncingDriveUpload}
+                        onClick={handleSyncPendingDrive}
+                        className="px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-red-800 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Coba Sinkronkan Ulang
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             <button
               type="button"
               onClick={handleRunAiAnalysis}
-              disabled={aiLoading}
+              disabled={aiLoading || syncingDriveUpload}
               className="w-full py-2.5 px-3.5 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="truncate">
                 {aiLoading
                   ? 'Menganalisis Video & Statistik...'
+                  : syncingDriveUpload
+                  ? 'Menyinkronkan ke Google Drive...'
                   : aiSourceMode === 'live_camera'
                   ? 'Buat Laporan Taktik Penuh dari Log Live'
                   : 'Jalankan Analisis Video AI'}
@@ -870,7 +1185,7 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           records={state.videoAnalyses ?? []}
           matches={state.matches}
           teams={state.teams}
-          selectedMatchId={selectedMatch?.id ?? ''}
+          selectedMatchId={resolvedAiMatchId}
           session={session}
           token={token}
           onRefreshState={onRefreshState}

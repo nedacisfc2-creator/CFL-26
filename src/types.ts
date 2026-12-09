@@ -168,7 +168,9 @@ export interface LiveObservationCaption {
 export interface VideoAnalysisRecord {
   id: string;
   matchId: string;
+  customMatchLabel?: string;
   focusTeamId?: string;
+  focusTeamName?: string;
   title: string;
   sourceMode: 'live_camera' | 'upload' | 'preset';
   recordedDurationSec?: number;
