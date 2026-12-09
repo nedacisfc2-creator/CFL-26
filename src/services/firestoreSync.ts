@@ -27,6 +27,7 @@ import type {
   TeamNotification,
   Ticket,
   TournamentSettings,
+  VideoAnalysisRecord,
 } from '../types';
 
 export interface TicketPackageSummary {
@@ -254,6 +255,41 @@ function toTicketDoc(t: Ticket, updatedAt: string) {
   });
 }
 
+function toVideoAnalysisDoc(v: VideoAnalysisRecord, updatedAt: string) {
+  const isShared = Boolean(v.isShared);
+  return stripUndefined({
+    id: safeFirestoreId(v.id),
+    matchId: safeFirestoreId(v.matchId),
+    focusTeamId: v.focusTeamId ? safeFirestoreId(v.focusTeamId) : undefined,
+    title: clampString(v.title, 160, 'Analisis Video AI'),
+    sourceMode: v.sourceMode || 'live_camera',
+    recordedDurationSec:
+      v.recordedDurationSec !== undefined ? Math.max(0, Math.round(v.recordedDurationSec)) : undefined,
+    createdAt: clampString(v.createdAt, 64, updatedAt),
+    createdByRole: v.createdByRole || 'admin',
+    createdByLabel: clampString(v.createdByLabel, 120, 'Admin CFL'),
+    summary: clampString(v.summary, 1500, 'Analisis video laga futsal.'),
+    tacticalFindings: Array.isArray(v.tacticalFindings)
+      ? v.tacticalFindings.slice(0, 20).map((item) => clampString(item, 300))
+      : [],
+    recommendedFocus: v.recommendedFocus ? clampString(v.recommendedFocus, 200) : undefined,
+    liveCaptions: Array.isArray(v.liveCaptions) ? v.liveCaptions.slice(0, 60) : [],
+    driveFileId: v.driveFileId ? clampString(v.driveFileId, 160) : undefined,
+    driveFileName: v.driveFileName ? clampString(v.driveFileName, 200) : undefined,
+    driveMimeType: v.driveMimeType ? clampString(v.driveMimeType, 80) : undefined,
+    driveSizeBytes: v.driveSizeBytes !== undefined ? Math.max(0, Math.round(v.driveSizeBytes)) : undefined,
+    driveWebViewLink: v.driveWebViewLink ? clampString(v.driveWebViewLink, 500) : undefined,
+    driveWebContentLink: v.driveWebContentLink ? clampString(v.driveWebContentLink, 500) : undefined,
+    driveAccountType: v.driveAccountType,
+    driveAccountName: v.driveAccountName
+      ? clampString(v.driveAccountName.replace(/@/g, ' '), 100)
+      : undefined,
+    isShared,
+    isPublic: isShared,
+    updatedAt: clampString(v.updatedAt ?? updatedAt, 64, updatedAt),
+  });
+}
+
 function stripCloudMeta<T extends object>(docData: T): T {
   const { isPublic: _p, updatedAt: _u, ...rest } = docData as Record<string, unknown>;
   return rest as T;
@@ -282,7 +318,7 @@ export async function loadTournamentStateFromFirestore(
         : new Date().toISOString();
     const settings = stripSettingsMeta(settingsDocData);
 
-    const [teamsSnap, playersSnap, matchesSnap, gallerySnap, notifSnap, pkgSnap] =
+    const [teamsSnap, playersSnap, matchesSnap, gallerySnap, notifSnap, pkgSnap, videoSnap] =
       await Promise.all([
         getDocs(query(collection(db, 'teams'), where('isPublic', '==', true), limit(100))),
         getDocs(query(collection(db, 'players'), where('isPublic', '==', true), limit(500))),
@@ -290,6 +326,11 @@ export async function loadTournamentStateFromFirestore(
         getDocs(query(collection(db, 'gallery'), where('isPublic', '==', true), limit(200))),
         getDocs(query(collection(db, 'notifications'), where('isPublic', '==', true), limit(50))),
         getDocs(query(collection(db, 'ticket_packages'), where('isPublic', '==', true), limit(200))),
+        getDocs(
+          includePrivateTickets && auth.currentUser?.emailVerified
+            ? query(collection(db, 'video_analyses'), limit(200))
+            : query(collection(db, 'video_analyses'), where('isPublic', '==', true), limit(100))
+        ).catch(() => null),
       ]);
 
     const teams = teamsSnap.docs.map((d) => stripCloudMeta(d.data()) as unknown as Team);
@@ -299,6 +340,9 @@ export async function loadTournamentStateFromFirestore(
     const notifications = notifSnap.docs
       .map((d) => stripCloudMeta(d.data()) as unknown as TeamNotification)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const videoAnalyses = (videoSnap?.docs ?? [])
+      .map((d) => d.data() as unknown as VideoAnalysisRecord)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
     let tickets: Ticket[] = [];
     if (includePrivateTickets && auth.currentUser?.emailVerified) {
@@ -324,6 +368,7 @@ export async function loadTournamentStateFromFirestore(
       gallery,
       notifications,
       tickets,
+      videoAnalyses,
       updatedAt,
     };
   } catch (err) {
@@ -341,7 +386,7 @@ export function subscribeTournamentFirestore(
     hasSettings?: boolean;
   } = {};
 
-  const emitIfReady = () => {
+    const emitIfReady = () => {
     if (!current.hasSettings || !current.settings) return;
     onState({
       settings: current.settings,
@@ -350,6 +395,7 @@ export function subscribeTournamentFirestore(
       matches: current.matches ?? [],
       gallery: current.gallery ?? [],
       notifications: current.notifications ?? [],
+      videoAnalyses: current.videoAnalyses ?? [],
       tickets:
         includePrivateTickets && current.privateTickets
           ? current.privateTickets
@@ -449,6 +495,21 @@ export function subscribeTournamentFirestore(
     )
   );
 
+  unsubs.push(
+    onSnapshot(
+      includePrivateTickets
+        ? query(collection(db, 'video_analyses'), limit(200))
+        : query(collection(db, 'video_analyses'), where('isPublic', '==', true), limit(100)),
+      (snap) => {
+        current.videoAnalyses = snap.docs
+          .map((d) => d.data() as unknown as VideoAnalysisRecord)
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        emitIfReady();
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'video_analyses')
+    )
+  );
+
   if (includePrivateTickets) {
     unsubs.push(
       onSnapshot(
@@ -524,6 +585,10 @@ export async function syncStateToFirestore(
   for (const n of nextState.notifications) {
     const payload = toNotificationDoc(n);
     enqueueSet('notifications', payload.id, payload);
+  }
+  for (const v of nextState.videoAnalyses ?? []) {
+    const payload = toVideoAnalysisDoc(v, nowIso);
+    enqueueSet('video_analyses', payload.id, payload);
   }
 
   const unmaskedTickets = nextState.tickets.filter((t) => t.code && !t.code.includes('•'));
@@ -622,6 +687,10 @@ export function seedFingerprintCache(state: PublicTournamentState): void {
   for (const n of state.notifications) {
     const d = toNotificationDoc(n);
     syncedFingerprints.set(`notifications/${d.id}`, JSON.stringify(d));
+  }
+  for (const v of state.videoAnalyses ?? []) {
+    const d = toVideoAnalysisDoc(v, nowIso);
+    syncedFingerprints.set(`video_analyses/${d.id}`, JSON.stringify(d));
   }
   for (const pkg of buildTicketPackages(state.tickets, nowIso)) {
     syncedFingerprints.set(`ticket_packages/${pkg.id}`, JSON.stringify(pkg));

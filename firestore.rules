@@ -289,6 +289,45 @@ service cloud.firestore {
         (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128));
     }
 
+    function isValidVideoAnalysis(data) {
+      return data.keys().hasAll([
+          'id', 'matchId', 'title', 'sourceMode', 'createdAt', 'createdByRole',
+          'createdByLabel', 'summary', 'isShared', 'isPublic', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'matchId', 'focusTeamId', 'title', 'sourceMode', 'recordedDurationSec',
+          'createdAt', 'createdByRole', 'createdByLabel', 'summary', 'tacticalFindings',
+          'recommendedFocus', 'liveCaptions', 'driveFileId', 'driveFileName', 'driveMimeType',
+          'driveSizeBytes', 'driveWebViewLink', 'driveWebContentLink', 'driveAccountType',
+          'driveAccountName', 'isShared', 'isPublic', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.matchId) &&
+        (!('focusTeamId' in data) || (data.focusTeamId is string && data.focusTeamId.size() <= 128)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.sourceMode in ['live_camera', 'upload', 'preset'] &&
+        (!('recordedDurationSec' in data) || (data.recordedDurationSec is number && data.recordedDurationSec >= 0)) &&
+        data.createdAt is string && data.createdAt.size() >= 4 && data.createdAt.size() <= 64 &&
+        data.createdByRole in ['public', 'admin', 'team', 'ticketing', 'stats'] &&
+        data.createdByLabel is string && data.createdByLabel.size() >= 1 && data.createdByLabel.size() <= 120 &&
+        data.summary is string && data.summary.size() <= 1500 &&
+        (!('tacticalFindings' in data) || (data.tacticalFindings is list && data.tacticalFindings.size() <= 20 && (data.tacticalFindings.size() == 0 || data.tacticalFindings[0] is string))) &&
+        (!('recommendedFocus' in data) || (data.recommendedFocus is string && data.recommendedFocus.size() <= 200)) &&
+        (!('liveCaptions' in data) || (data.liveCaptions is list && data.liveCaptions.size() <= 60 && (data.liveCaptions.size() == 0 || data.liveCaptions[0] is map))) &&
+        (!('driveFileId' in data) || (data.driveFileId is string && data.driveFileId.size() <= 160)) &&
+        (!('driveFileName' in data) || (data.driveFileName is string && data.driveFileName.size() <= 200)) &&
+        (!('driveMimeType' in data) || (data.driveMimeType is string && data.driveMimeType.size() <= 80)) &&
+        (!('driveSizeBytes' in data) || (data.driveSizeBytes is number && data.driveSizeBytes >= 0)) &&
+        (!('driveWebViewLink' in data) || (data.driveWebViewLink is string && data.driveWebViewLink.size() <= 500)) &&
+        (!('driveWebContentLink' in data) || (data.driveWebContentLink is string && data.driveWebContentLink.size() <= 500)) &&
+        (!('driveAccountType' in data) || data.driveAccountType in ['admin', 'linked']) &&
+        (!('driveAccountName' in data) || (data.driveAccountName is string && data.driveAccountName.size() <= 100)) &&
+        data.isShared is bool &&
+        data.isPublic is bool &&
+        data.isPublic == data.isShared &&
+        data.updatedAt is string && data.updatedAt.size() >= 4 && data.updatedAt.size() <= 64;
+    }
+
     // ==================== COLLECTION RULES ====================
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
@@ -429,6 +468,27 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidAccessCodeIndex(incoming(), codeHash);
       allow update: if isAdmin() && isValidAccessCodeIndex(incoming(), codeHash) && incoming().id == existing().id;
       allow delete: if isAdmin() && codeHash.size() == 64 && codeHash.matches('^[a-f0-9]+$');
+    }
+
+    match /video_analyses/{analysisId} {
+      allow get: if isValidId(analysisId) && (isAdmin() || hasStaffRole('stats') || (resource != null && existing().isPublic == true));
+      allow list: if isAdmin() || hasStaffRole('stats') || existing().isPublic == true;
+      allow create: if isValidId(analysisId) && isVerifiedUser() && isValidVideoAnalysis(incoming()) && (
+        exists(/databases/$(database)/documents/matches/$(incoming().matchId)) ||
+        existsAfter(/databases/$(database)/documents/matches/$(incoming().matchId))
+      ) && (
+        isAdmin() || hasStaffRole('stats')
+      );
+      allow update: if isValidId(analysisId) && isVerifiedUser() && isValidVideoAnalysis(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().matchId == existing().matchId &&
+        incoming().createdAt == existing().createdAt && (
+        isAdmin() ||
+        (hasStaffRole('stats') && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isShared', 'isPublic', 'driveWebViewLink', 'driveWebContentLink', 'updatedAt'
+        ]))
+      );
+      allow delete: if isValidId(analysisId) && isAdmin();
     }
   }
 }

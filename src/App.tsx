@@ -830,6 +830,7 @@ export default function App() {
             token={token}
             onOpenLogin={() => setAuthModalOpen(true)}
             onRefreshState={fetchState}
+            onCloudSaveState={handleCloudAdminSaveState}
           />
         )}
         {activeTab === 'tickets' && (

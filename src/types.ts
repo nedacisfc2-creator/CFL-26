@@ -154,6 +154,44 @@ export interface MatchAIAnalysis {
   }[];
 }
 
+export interface LiveObservationCaption {
+  id: string;
+  elapsedSec: number;
+  timestampLabel: string;
+  headline: string;
+  detailCaption: string;
+  tacticalObservation: string;
+  detectedEvent: string;
+  urgency: 'info' | 'highlight' | 'warning';
+}
+
+export interface VideoAnalysisRecord {
+  id: string;
+  matchId: string;
+  focusTeamId?: string;
+  title: string;
+  sourceMode: 'live_camera' | 'upload' | 'preset';
+  recordedDurationSec?: number;
+  createdAt: string;
+  createdByRole: UserRole;
+  createdByLabel: string;
+  summary: string;
+  tacticalFindings: string[];
+  recommendedFocus: string;
+  liveCaptions: LiveObservationCaption[];
+  driveFileId?: string;
+  driveFileName?: string;
+  driveMimeType?: string;
+  driveSizeBytes?: number;
+  driveWebViewLink?: string;
+  driveWebContentLink?: string;
+  driveAccountType?: 'admin' | 'linked';
+  driveAccountName?: string;
+  isShared: boolean;
+  isPublic?: boolean;
+  updatedAt?: string;
+}
+
 export interface Match {
   id: string;
   roundLabel: string;
@@ -311,6 +349,7 @@ export interface PublicTournamentState {
   tickets: Ticket[];
   gallery: GalleryItem[];
   notifications: TeamNotification[];
+  videoAnalyses?: VideoAnalysisRecord[];
 }
 
 export interface AuthSession {

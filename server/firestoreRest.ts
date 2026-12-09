@@ -10,6 +10,7 @@ import type {
   TeamNotification,
   Ticket,
   TournamentSettings,
+  VideoAnalysisRecord,
 } from '../src/types.ts';
 
 interface FirebaseClientConfig {
@@ -17,6 +18,9 @@ interface FirebaseClientConfig {
   apiKey: string;
   firestoreDatabaseId?: string;
 }
+
+const DEFAULT_FIRESTORE_DATABASE_ID =
+  'ai-studio-futsalproyouthan-b9a4db78-4b16-4453-b203-07b64d5448f3';
 
 interface FirestoreRestValue {
   stringValue?: string;
@@ -90,7 +94,7 @@ async function runPublicCollectionQuery(
   collectionId: string,
   limitCount: number
 ): Promise<Record<string, unknown>[]> {
-  const dbId = cfg.firestoreDatabaseId || '(default)';
+  const dbId = cfg.firestoreDatabaseId || DEFAULT_FIRESTORE_DATABASE_ID;
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     cfg.projectId
   )}/databases/${encodeURIComponent(dbId)}/documents:runQuery?key=${encodeURIComponent(cfg.apiKey)}`;
@@ -183,13 +187,14 @@ export async function fetchPublicTournamentStateFromFirestoreRest(): Promise<Pub
         : new Date().toISOString();
     const settings = stripSettingsMeta(rawSettings);
 
-    const [teamDocs, playerDocs, matchDocs, galleryDocs, notifDocs, pkgDocs] = await Promise.all([
+    const [teamDocs, playerDocs, matchDocs, galleryDocs, notifDocs, pkgDocs, videoDocs] = await Promise.all([
       runPublicCollectionQuery(cfg, 'teams', 100),
       runPublicCollectionQuery(cfg, 'players', 500),
       runPublicCollectionQuery(cfg, 'matches', 300),
       runPublicCollectionQuery(cfg, 'gallery', 200),
       runPublicCollectionQuery(cfg, 'notifications', 50),
       runPublicCollectionQuery(cfg, 'ticket_packages', 200),
+      runPublicCollectionQuery(cfg, 'video_analyses', 100).catch(() => []),
     ]);
 
     const teams = teamDocs.map((d) => stripCloudMeta<Team>(d));
@@ -202,6 +207,9 @@ export async function fetchPublicTournamentStateFromFirestoreRest(): Promise<Pub
     const tickets = expandPackagesToTickets(
       pkgDocs.map((d) => stripCloudMeta<TicketPackageSummary>(d))
     );
+    const videoAnalyses = videoDocs
+      .map((d) => d as unknown as VideoAnalysisRecord)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
     return {
       updatedAt,
@@ -212,6 +220,7 @@ export async function fetchPublicTournamentStateFromFirestoreRest(): Promise<Pub
       gallery,
       notifications,
       tickets,
+      videoAnalyses,
     };
   } catch {
     return null;
@@ -238,7 +247,7 @@ export async function lookupAccessCodeInFirestoreRest(
   if (!cfg) return { found: false };
 
   const codeHash = hashAccessCodeLookupId(rawCode);
-  const dbId = cfg.firestoreDatabaseId || '(default)';
+  const dbId = cfg.firestoreDatabaseId || DEFAULT_FIRESTORE_DATABASE_ID;
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     cfg.projectId
   )}/databases/${encodeURIComponent(

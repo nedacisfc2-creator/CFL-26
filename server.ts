@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   fetchPublicTournamentStateFromFirestoreRest,
   lookupAccessCodeInFirestoreRest,
@@ -14,6 +14,7 @@ import type {
   AppBrandingSettings,
   AuthSession,
   GroupLegMode,
+  LiveObservationCaption,
   Match,
   MatchAIAnalysis,
   MatchEvent,
@@ -26,6 +27,7 @@ import type {
   TicketShapeStyle,
   TournamentFormat,
   UserRole,
+  VideoAnalysisRecord,
 } from './src/types.ts';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -181,6 +183,9 @@ function loadDatabase(): FullDatabase {
             };
           }
         }
+        if (!Array.isArray(parsed.state.videoAnalyses)) {
+          parsed.state.videoAnalyses = [];
+        }
         return parsed;
       }
     } catch (err) {
@@ -188,7 +193,10 @@ function loadDatabase(): FullDatabase {
     }
   }
   const initial: FullDatabase = {
-    state: createInitialTournamentState(),
+    state: {
+      ...createInitialTournamentState(),
+      videoAnalyses: [],
+    },
     adminAuth: null,
     accessAccounts: [],
   };
@@ -206,12 +214,23 @@ function saveDatabase(database: FullDatabase): void {
 const db: FullDatabase = loadDatabase();
 const sseClients = new Set<express.Response>();
 
-function sanitizePublicState(includeSensitiveTickets: boolean): PublicTournamentState {
+function sanitizePublicState(
+  includeSensitiveTickets: boolean,
+  includeAllVideoAnalyses = includeSensitiveTickets
+): PublicTournamentState {
+  const allVideos = Array.isArray(db.state.videoAnalyses) ? db.state.videoAnalyses : [];
+  const visibleVideos = includeAllVideoAnalyses
+    ? allVideos
+    : allVideos.filter((v) => v.isShared);
   if (includeSensitiveTickets) {
-    return db.state;
+    return {
+      ...db.state,
+      videoAnalyses: visibleVideos,
+    };
   }
   return {
     ...db.state,
+    videoAnalyses: visibleVideos,
     tickets: db.state.tickets.map((t) => ({
       id: t.id,
       code: 'CFL26-••••',
@@ -234,7 +253,7 @@ function broadcastState(opts?: {
   }
   db.state.updatedAt = opts?.preserveUpdatedAt || new Date().toISOString();
   saveDatabase(db);
-  const payload = JSON.stringify(sanitizePublicState(false));
+  const payload = JSON.stringify(sanitizePublicState(false, false));
   for (const res of sseClients) {
     try {
       res.write(`event: state\ndata: ${payload}\n\n`);
@@ -267,6 +286,9 @@ function applyCloudPublicState(cloudState: PublicTournamentState): void {
     notifications: Array.isArray(cloudState.notifications)
       ? cloudState.notifications
       : db.state.notifications,
+    videoAnalyses: Array.isArray(cloudState.videoAnalyses)
+      ? cloudState.videoAnalyses
+      : db.state.videoAnalyses ?? [],
     tickets: keepLocalPrivateTickets ? db.state.tickets : incomingTickets,
     updatedAt: cloudState.updatedAt || new Date().toISOString(),
   };
@@ -376,7 +398,12 @@ async function startServer(): Promise<void> {
 
     const session = extractBearerSession(req);
     const privileged = session?.role === 'admin' || session?.role === 'ticketing';
-    res.write(`event: state\ndata: ${JSON.stringify(sanitizePublicState(Boolean(privileged)))}\n\n`);
+    const canSeeAllVideos = Boolean(
+      session && ['admin', 'stats', 'team'].includes(session.role)
+    );
+    res.write(
+      `event: state\ndata: ${JSON.stringify(sanitizePublicState(Boolean(privileged), canSeeAllVideos))}\n\n`
+    );
     sseClients.add(res);
 
     const heartbeat = setInterval(() => {
@@ -398,7 +425,10 @@ async function startServer(): Promise<void> {
   app.get('/api/state', (req, res) => {
     const session = extractBearerSession(req);
     const privileged = session?.role === 'admin' || session?.role === 'ticketing';
-    res.json(sanitizePublicState(Boolean(privileged)));
+    const canSeeAllVideos = Boolean(
+      session && ['admin', 'stats', 'team'].includes(session.role)
+    );
+    res.json(sanitizePublicState(Boolean(privileged), canSeeAllVideos));
   });
 
   app.get('/api/state/sync-info', (_req, res) => {
@@ -413,16 +443,25 @@ async function startServer(): Promise<void> {
     try {
       const session = extractBearerSession(req);
       const privileged = session?.role === 'admin' || session?.role === 'ticketing';
+      const canSeeAllVideos = Boolean(
+        session && ['admin', 'stats', 'team'].includes(session.role)
+      );
       const now = Date.now();
       if (now - lastCloudPullAt < 1500) {
-        res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+        res.json({
+          updated: false,
+          state: sanitizePublicState(Boolean(privileged), canSeeAllVideos),
+        });
         return;
       }
       lastCloudPullAt = now;
 
       const cloudState = await fetchPublicTournamentStateFromFirestoreRest();
       if (!cloudState) {
-        res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+        res.json({
+          updated: false,
+          state: sanitizePublicState(Boolean(privileged), canSeeAllVideos),
+        });
         return;
       }
 
@@ -430,10 +469,16 @@ async function startServer(): Promise<void> {
       const localMs = Date.parse(db.state.updatedAt) || 0;
       if (!db.hasLocalMutations || cloudMs > localMs) {
         applyCloudPublicState(cloudState);
-        res.json({ updated: true, state: sanitizePublicState(Boolean(privileged)) });
+        res.json({
+          updated: true,
+          state: sanitizePublicState(Boolean(privileged), canSeeAllVideos),
+        });
         return;
       }
-      res.json({ updated: false, state: sanitizePublicState(Boolean(privileged)) });
+      res.json({
+        updated: false,
+        state: sanitizePublicState(Boolean(privileged), canSeeAllVideos),
+      });
     } catch {
       res.status(500).json({ error: 'Gagal menyinkronkan data dari cloud.' });
     }
@@ -680,6 +725,9 @@ async function startServer(): Promise<void> {
       notifications: Array.isArray(cloudState.notifications)
         ? cloudState.notifications
         : db.state.notifications,
+      videoAnalyses: Array.isArray(cloudState.videoAnalyses)
+        ? cloudState.videoAnalyses
+        : db.state.videoAnalyses ?? [],
       tickets: nextTickets,
       updatedAt: cloudState.updatedAt || new Date().toISOString(),
     };
@@ -1100,14 +1148,157 @@ async function startServer(): Promise<void> {
     res.json({ player });
   });
 
+  app.post('/api/ai/observe-live-frame', requireRole(['admin', 'stats', 'team']), async (req, res) => {
+    try {
+      const {
+        frameBase64,
+        mimeType,
+        matchId,
+        focusTeamId,
+        tacticalPrompt,
+        elapsedSec,
+        recentCaptions,
+      } = req.body ?? {};
+
+      if (typeof frameBase64 !== 'string' || frameBase64.length < 100) {
+        res.status(400).json({ error: 'Frame kamera tidak valid atau kosong.' });
+        return;
+      }
+      if (frameBase64.length > 5_000_000) {
+        res.status(400).json({ error: 'Ukuran frame kamera terlalu besar.' });
+        return;
+      }
+
+      const match = db.state.matches.find((m) => m.id === matchId);
+      const homeTeam = match ? db.state.teams.find((t) => t.id === match.homeTeamId) : undefined;
+      const awayTeam = match ? db.state.teams.find((t) => t.id === match.awayTeamId) : undefined;
+      const focusTeam = db.state.teams.find((t) => t.id === focusTeamId) || homeTeam;
+
+      const sec = Math.max(0, Math.round(Number(elapsedSec) || 0));
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(sec % 60).padStart(2, '0');
+      const timestampLabel = `${mm}:${ss}`;
+
+      const priorList = Array.isArray(recentCaptions)
+        ? recentCaptions
+            .slice(-4)
+            .map((c: { timestampLabel?: string; headline?: string }) => `${c.timestampLabel ?? ''}: ${c.headline ?? ''}`)
+            .join(' | ')
+        : '';
+
+      const ai = getAiClient();
+      const prompt = `Anda adalah Analis Video Futsal Live untuk ${db.state.settings.name}.
+Amati frame kamera langsung berikut pada detik ${timestampLabel} dan berikan detail keterangan langsung yang akurat dalam Bahasa Indonesia.
+
+Konteks Pertandingan:
+- Laga: ${homeTeam?.name ?? 'Tim Kandang'} vs ${awayTeam?.name ?? 'Tim Tandang'} (${match?.roundLabel ?? 'Pengamatan Live'})
+- Tim Fokus: ${focusTeam?.name ?? 'Umum'} (Formasi ${focusTeam?.formation ?? '1-2-1'})
+- Fokus Pengamatan Pelatih: ${String(tacticalPrompt || 'Posisi pemain, pressing, ruang kosong, dan transisi bola').slice(0, 300)}
+${priorList ? `- Catatan Detik Sebelumnya: ${priorList}` : ''}
+
+Jelaskan apa yang tampak pada frame kamera secara langsung, detail posisi/gerakan yang terlihat (atau situasi lapangan/area yang disorot kamera jika belum ada aksi laga), serta 1 catatan taktik singkat untuk pelatih.`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                data: frameBase64,
+                mimeType: typeof mimeType === 'string' && mimeType.startsWith('image/') ? mimeType : 'image/jpeg',
+              },
+            },
+            { text: prompt },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              detailCaption: { type: Type.STRING },
+              tacticalObservation: { type: Type.STRING },
+              detectedEvent: {
+                type: Type.STRING,
+                enum: [
+                  'Serangan',
+                  'Pressing & Bertahan',
+                  'Transisi Cepat',
+                  'Peluang Tembakan',
+                  'Bola Mati',
+                  'Pemantauan Umum',
+                ],
+              },
+              urgency: {
+                type: Type.STRING,
+                enum: ['info', 'highlight', 'warning'],
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        headline?: string;
+        detailCaption?: string;
+        tacticalObservation?: string;
+        detectedEvent?: string;
+        urgency?: 'info' | 'highlight' | 'warning';
+      };
+
+      const caption: LiveObservationCaption = {
+        id: `cap-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        elapsedSec: sec,
+        timestampLabel,
+        headline: String(parsed.headline || 'Pengamatan Kamera Live').slice(0, 120),
+        detailCaption: String(
+          parsed.detailCaption || 'Kamera aktif memantau situasi lapangan pertandingan.'
+        ).slice(0, 500),
+        tacticalObservation: String(
+          parsed.tacticalObservation || 'Pertahankan jarak antar lini dan komunikasi cepat.'
+        ).slice(0, 320),
+        detectedEvent: String(parsed.detectedEvent || 'Pemantauan Umum').slice(0, 60),
+        urgency:
+          parsed.urgency === 'highlight' || parsed.urgency === 'warning'
+            ? parsed.urgency
+            : 'info',
+      };
+
+      res.json({ caption });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menganalisis frame kamera live.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
   app.post('/api/ai/analyze-match', async (req, res) => {
     try {
-      const { matchId, focusTeamId, tacticalPrompt, clipLabel, mediaBase64, mediaMimeType } = req.body ?? {};
+      const {
+        matchId,
+        focusTeamId,
+        tacticalPrompt,
+        clipLabel,
+        mediaBase64,
+        mediaMimeType,
+        liveCaptions,
+      } = req.body ?? {};
       const match = db.state.matches.find((m) => m.id === matchId);
       const homeTeam = match ? db.state.teams.find((t) => t.id === match.homeTeamId) : undefined;
       const awayTeam = match ? db.state.teams.find((t) => t.id === match.awayTeamId) : undefined;
       const focusTeam = db.state.teams.find((t) => t.id === focusTeamId) || homeTeam;
       const focusPlayers = focusTeam ? db.state.players.filter((p) => p.teamId === focusTeam.id) : [];
+
+      const liveCaptionLog = Array.isArray(liveCaptions) && liveCaptions.length > 0
+        ? liveCaptions
+            .slice(-30)
+            .map(
+              (c: Partial<LiveObservationCaption>) =>
+                `[${c.timestampLabel || '00:00'}] (${c.detectedEvent || 'Live'}) ${c.headline || ''}: ${c.detailCaption || ''} | Saran: ${c.tacticalObservation || ''}`
+            )
+            .join('\n')
+        : '';
 
       const ai = getAiClient();
       const contextText = `
@@ -1124,6 +1315,7 @@ Konteks Laga:
 - Daftar Pemain Tim Fokus: ${focusPlayers.map((p) => `${p.fullName} (#${p.jerseyNumber}, ${p.position}, OVR ${p.fut.ovr})`).join('; ')}
 - Klip/Sumber Analisis: ${clipLabel || 'Rekaman Video Pertandingan'}
 - Catatan Tambahan Pelatih/Analis: ${tacticalPrompt || 'Evaluasi transisi menyerang ke bertahan, efektivitas penyelesaian akhir, dan disiplin pressing.'}
+${liveCaptionLog ? `\nLog Pengamatan Kamera Live:\n${liveCaptionLog}` : ''}
 
 Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atribut FUT pemain, serta program latihan terstruktur untuk sesi latihan berikutnya.
 `;
@@ -1219,6 +1411,134 @@ Hasilkan analisis video/laga, deteksi event kunci futsal, saran peningkatan atri
       const msg = err instanceof Error ? err.message : 'Gagal menjalankan analisis AI.';
       res.status(500).json({ error: msg });
     }
+  });
+
+  app.post('/api/video-analyses', requireRole(['admin', 'stats', 'team']), (req, res) => {
+    const session = getSession(req)!;
+    const body = req.body ?? {};
+    const matchId = String(body.matchId || '').trim();
+    if (!matchId || !db.state.matches.some((m) => m.id === matchId)) {
+      res.status(400).json({ error: 'Pertandingan tujuan arsip video tidak ditemukan.' });
+      return;
+    }
+
+    const rawCaptions = Array.isArray(body.liveCaptions) ? body.liveCaptions.slice(0, 60) : [];
+    const safeCaptions: LiveObservationCaption[] = rawCaptions.map(
+      (c: Partial<LiveObservationCaption>, idx: number) => ({
+        id: String(c.id || `cap-${Date.now()}-${idx}`).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64),
+        elapsedSec: Math.max(0, Math.round(Number(c.elapsedSec) || 0)),
+        timestampLabel: String(c.timestampLabel || '00:00').slice(0, 16),
+        headline: String(c.headline || 'Pengamatan Live').slice(0, 120),
+        detailCaption: String(c.detailCaption || '').slice(0, 500),
+        tacticalObservation: String(c.tacticalObservation || '').slice(0, 320),
+        detectedEvent: String(c.detectedEvent || 'Umum').slice(0, 60),
+        urgency: c.urgency === 'highlight' || c.urgency === 'warning' ? c.urgency : 'info',
+      })
+    );
+
+    const nowIso = new Date().toISOString();
+    const record: VideoAnalysisRecord = {
+      id: `va-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      matchId,
+      focusTeamId: typeof body.focusTeamId === 'string' && body.focusTeamId ? body.focusTeamId : undefined,
+      title: String(body.title || 'Rekaman Analisis AI Laga').trim().slice(0, 160),
+      sourceMode:
+        body.sourceMode === 'live_camera' || body.sourceMode === 'upload'
+          ? body.sourceMode
+          : 'preset',
+      recordedDurationSec: Number.isFinite(Number(body.recordedDurationSec))
+        ? Math.max(0, Math.round(Number(body.recordedDurationSec)))
+        : undefined,
+      createdAt: nowIso,
+      createdByRole: session.role,
+      createdByLabel: String(session.label || session.role).slice(0, 100),
+      summary: String(body.summary || 'Analisis video pertandingan CFL.').slice(0, 1500),
+      tacticalFindings: Array.isArray(body.tacticalFindings)
+        ? body.tacticalFindings.slice(0, 12).map((item: unknown) => String(item).slice(0, 300))
+        : [],
+      recommendedFocus: String(body.recommendedFocus || 'Evaluasi Taktik Futsal').slice(0, 200),
+      liveCaptions: safeCaptions,
+      driveFileId: typeof body.driveFileId === 'string' ? body.driveFileId.slice(0, 160) : undefined,
+      driveFileName: typeof body.driveFileName === 'string' ? body.driveFileName.slice(0, 200) : undefined,
+      driveMimeType: typeof body.driveMimeType === 'string' ? body.driveMimeType.slice(0, 80) : undefined,
+      driveSizeBytes: Number.isFinite(Number(body.driveSizeBytes))
+        ? Math.max(0, Math.round(Number(body.driveSizeBytes)))
+        : undefined,
+      driveWebViewLink:
+        typeof body.driveWebViewLink === 'string' && /^https:\/\//i.test(body.driveWebViewLink)
+          ? body.driveWebViewLink.slice(0, 500)
+          : undefined,
+      driveWebContentLink:
+        typeof body.driveWebContentLink === 'string' && /^https:\/\//i.test(body.driveWebContentLink)
+          ? body.driveWebContentLink.slice(0, 500)
+          : undefined,
+      driveAccountType:
+        body.driveAccountType === 'admin' || body.driveAccountType === 'linked'
+          ? body.driveAccountType
+          : undefined,
+      driveAccountName:
+        typeof body.driveAccountName === 'string'
+          ? body.driveAccountName.replace(/@/g, ' ').slice(0, 100)
+          : undefined,
+      isShared: Boolean(body.isShared),
+      isPublic: Boolean(body.isShared),
+      updatedAt: nowIso,
+    };
+
+    if (!Array.isArray(db.state.videoAnalyses)) {
+      db.state.videoAnalyses = [];
+    }
+    db.state.videoAnalyses.unshift(record);
+    broadcastState();
+    res.status(201).json({ record });
+  });
+
+  app.patch('/api/video-analyses/:id', requireRole(['admin']), (req, res) => {
+    const list = db.state.videoAnalyses ?? [];
+    const target = list.find((v) => v.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'Arsip video analisis tidak ditemukan.' });
+      return;
+    }
+    const body = req.body ?? {};
+    if (typeof body.isShared === 'boolean') {
+      target.isShared = body.isShared;
+      target.isPublic = body.isShared;
+    }
+    if (typeof body.driveFileId === 'string') target.driveFileId = body.driveFileId.slice(0, 160);
+    if (typeof body.driveFileName === 'string') target.driveFileName = body.driveFileName.slice(0, 200);
+    if (typeof body.driveMimeType === 'string') target.driveMimeType = body.driveMimeType.slice(0, 80);
+    if (Number.isFinite(Number(body.driveSizeBytes))) {
+      target.driveSizeBytes = Math.max(0, Math.round(Number(body.driveSizeBytes)));
+    }
+    if (typeof body.driveWebViewLink === 'string' && /^https:\/\//i.test(body.driveWebViewLink)) {
+      target.driveWebViewLink = body.driveWebViewLink.slice(0, 500);
+    }
+    if (typeof body.driveWebContentLink === 'string' && /^https:\/\//i.test(body.driveWebContentLink)) {
+      target.driveWebContentLink = body.driveWebContentLink.slice(0, 500);
+    }
+    if (body.driveAccountType === 'admin' || body.driveAccountType === 'linked') {
+      target.driveAccountType = body.driveAccountType;
+    }
+    if (typeof body.driveAccountName === 'string') {
+      target.driveAccountName = body.driveAccountName.replace(/@/g, ' ').slice(0, 100);
+    }
+    target.updatedAt = new Date().toISOString();
+    broadcastState();
+    res.json({ record: target });
+  });
+
+  app.delete('/api/video-analyses/:id', requireRole(['admin']), (req, res) => {
+    const list = db.state.videoAnalyses ?? [];
+    const idx = list.findIndex((v) => v.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Arsip video analisis tidak ditemukan.' });
+      return;
+    }
+    list.splice(idx, 1);
+    db.state.videoAnalyses = list;
+    broadcastState();
+    res.json({ ok: true });
   });
 
   // ==================== TICKETING ROUTES ====================

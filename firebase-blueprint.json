@@ -202,6 +202,36 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "code", "matchId", "matchLabel", "category", "price", "status", "updatedAt"]
+    },
+    "VideoAnalysisDoc": {
+      "title": "VideoAnalysisDoc",
+      "description": "AI-analyzed match video metadata, live camera tactical captions, and Google Drive sharing links",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "focusTeamId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "sourceMode": { "type": "string", "enum": ["live_camera", "upload", "preset"] },
+        "recordedDurationSec": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdByRole": { "type": "string", "enum": ["public", "admin", "team", "ticketing", "stats"] },
+        "createdByLabel": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "recommendedFocus": { "type": "string", "maxLength": 200 },
+        "driveFileId": { "type": "string", "maxLength": 160 },
+        "driveFileName": { "type": "string", "maxLength": 200 },
+        "driveMimeType": { "type": "string", "maxLength": 80 },
+        "driveSizeBytes": { "type": "number" },
+        "driveWebViewLink": { "type": "string", "maxLength": 500 },
+        "driveWebContentLink": { "type": "string", "maxLength": 500 },
+        "driveAccountType": { "type": "string", "enum": ["admin", "linked"] },
+        "driveAccountName": { "type": "string", "maxLength": 100 },
+        "isShared": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "matchId", "title", "sourceMode", "createdAt", "createdByRole", "createdByLabel", "summary", "isShared", "isPublic", "updatedAt"]
     }
   },
   "firestore": {
@@ -252,6 +282,10 @@
     "/access_code_index/{codeHash}": {
       "schema": { "$ref": "#/entities/AccessCodeIndexDoc" },
       "description": "SHA-256 keyed access code status and role lookup without exposing plaintext codes or PII"
+    },
+    "/video_analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/VideoAnalysisDoc" },
+      "description": "Match video analysis records with live tactical captions and Google Drive sharing metadata"
     }
   }
 }

@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Camera,
   ClipboardList,
+  Film,
   Lock,
   Minus,
   Play,
@@ -13,11 +15,21 @@ import {
   Video,
   Zap,
 } from 'lucide-react';
-import type { AuthSession, MatchEvent, Player, PublicTournamentState } from '../types';
+import type {
+  AuthSession,
+  LiveObservationCaption,
+  MatchAIAnalysis,
+  MatchEvent,
+  Player,
+  PublicTournamentState,
+  VideoAnalysisRecord,
+} from '../types';
 import { FutCard } from './FutCard';
 import { TeamRadarChart, TeamTrendChart } from './PerformanceCharts';
 import { TeamLogo } from './TeamLogo';
-import { safeReadJson } from '../utils/api';
+import { DriveVideoArchiveSection, LiveCameraObservationBox } from './LiveCameraAndDrivePanel';
+import { getInMemoryDriveToken, uploadAnalysisVideoToDrive } from '../services/googleDrive';
+import { CLOUD_ADMIN_TOKEN, safeReadJson } from '../utils/api';
 
 interface AnalyticsAndAIViewProps {
   state: PublicTournamentState;
@@ -25,6 +37,7 @@ interface AnalyticsAndAIViewProps {
   token: string | null;
   onOpenLogin: () => void;
   onRefreshState: () => void;
+  onCloudSaveState?: (nextState: PublicTournamentState) => Promise<void>;
 }
 
 const SAMPLE_CLIPS = [
@@ -51,15 +64,24 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
   token,
   onOpenLogin,
   onRefreshState,
+  onCloudSaveState,
 }) => {
   const [subTab, setSubTab] = useState<'ai_video' | 'pro_stats' | 'fut_editor'>('ai_video');
+  const [aiSourceMode, setAiSourceMode] = useState<'live_camera' | 'upload' | 'preset'>('live_camera');
   const [selectedMatchId, setSelectedMatchId] = useState<string>(state.matches[0]?.id ?? '');
   const [focusTeamId, setFocusTeamId] = useState<string>(state.teams[0]?.id ?? '');
   const [selectedClipId, setSelectedClipId] = useState<string>(SAMPLE_CLIPS[0].id);
   const [tacticalPrompt, setTacticalPrompt] = useState<string>(SAMPLE_CLIPS[0].prompt);
-  const [uploadedMedia, setUploadedMedia] = useState<{ base64: string; mimeType: string; name: string } | null>(null);
+  const [uploadedMedia, setUploadedMedia] = useState<{
+    base64: string;
+    mimeType: string;
+    name: string;
+    file: File;
+  } | null>(null);
+  const [liveCaptions, setLiveCaptions] = useState<LiveObservationCaption[]>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiSuccessNote, setAiSuccessNote] = useState<string | null>(null);
 
   // Pro stats inputs
   const [eventPlayerId, setEventPlayerId] = useState<string>('');
@@ -168,15 +190,115 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
       const result = String(reader.result || '');
       const commaIdx = result.indexOf(',');
       const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
-      setUploadedMedia({ base64, mimeType: file.type || 'video/mp4', name: file.name });
+      setUploadedMedia({ base64, mimeType: file.type || 'video/mp4', name: file.name, file });
     };
     reader.readAsDataURL(file);
   };
+
+  const handleAddLiveCaption = useCallback((caption: LiveObservationCaption) => {
+    setLiveCaptions((prev) => [...prev.slice(-49), caption]);
+  }, []);
+
+  const handleClearLiveCaptions = useCallback(() => {
+    setLiveCaptions([]);
+  }, []);
+
+  const handleArchiveVideoRecord = useCallback(
+    async (record: VideoAnalysisRecord) => {
+      if (token === CLOUD_ADMIN_TOKEN && onCloudSaveState) {
+        const nextList = [record, ...(state.videoAnalyses ?? [])];
+        await onCloudSaveState({
+          ...state,
+          videoAnalyses: nextList,
+        });
+        return;
+      }
+      const res = await fetch('/api/video-analyses', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(record),
+      });
+      const data = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) {
+        throw new Error(data.error || 'Gagal menyimpan arsip video analisis.');
+      }
+      onRefreshState();
+    },
+    [onCloudSaveState, onRefreshState, state, token]
+  );
+
+  const handleCloudUpdateVideoRecord = useCallback(
+    async (updated: VideoAnalysisRecord) => {
+      if (!onCloudSaveState) return;
+      const nextList = (state.videoAnalyses ?? []).map((item) =>
+        item.id === updated.id ? updated : item
+      );
+      await onCloudSaveState({
+        ...state,
+        videoAnalyses: nextList,
+      });
+    },
+    [onCloudSaveState, state]
+  );
+
+  const handleCloudDeleteVideoRecord = useCallback(
+    async (recordId: string) => {
+      if (!onCloudSaveState) return;
+      const nextList = (state.videoAnalyses ?? []).filter((item) => item.id !== recordId);
+      await onCloudSaveState({
+        ...state,
+        videoAnalyses: nextList,
+      });
+    },
+    [onCloudSaveState, state]
+  );
+
+  const handleGenerateAnalysisFromLive = useCallback(
+    async (params: {
+      blob: Blob | null;
+      durationSec: number;
+      captions: LiveObservationCaption[];
+    }): Promise<{ analysis?: MatchAIAnalysis; error?: string }> => {
+      if (!selectedMatch) return {};
+      setAiLoading(true);
+      setAiError(null);
+      try {
+        const res = await fetch('/api/ai/analyze-match', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            matchId: selectedMatch.id,
+            focusTeamId: focusTeam?.id,
+            tacticalPrompt,
+            clipLabel: `Kamera Live AI (${params.durationSec} dtk)`,
+            liveCaptions: params.captions,
+          }),
+        });
+        const data = await safeReadJson<{ analysis?: MatchAIAnalysis; error?: string }>(res);
+        if (!res.ok) {
+          throw new Error(data.error || 'Gagal menyusun analisis AI rekaman live.');
+        }
+        onRefreshState();
+        return { analysis: data.analysis };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal menganalisis rekaman live.';
+        setAiError(msg);
+        return { error: msg };
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [focusTeam?.id, onRefreshState, selectedMatch, tacticalPrompt]
+  );
 
   const handleRunAiAnalysis = async () => {
     if (!selectedMatch) return;
     setAiLoading(true);
     setAiError(null);
+    setAiSuccessNote(null);
     try {
       const clipObj = SAMPLE_CLIPS.find((c) => c.id === selectedClipId);
       const res = await fetch('/api/ai/analyze-match', {
@@ -186,15 +308,63 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
           matchId: selectedMatch.id,
           focusTeamId: focusTeam?.id,
           tacticalPrompt,
-          clipLabel: uploadedMedia ? `Video/Media: ${uploadedMedia.name}` : clipObj?.label,
-          mediaBase64: uploadedMedia?.base64,
-          mediaMimeType: uploadedMedia?.mimeType,
+          clipLabel:
+            aiSourceMode === 'upload' && uploadedMedia
+              ? `Video/Media: ${uploadedMedia.name}`
+              : clipObj?.label,
+          mediaBase64: aiSourceMode === 'upload' ? uploadedMedia?.base64 : undefined,
+          mediaMimeType: aiSourceMode === 'upload' ? uploadedMedia?.mimeType : undefined,
+          liveCaptions: aiSourceMode === 'live_camera' ? liveCaptions : undefined,
         }),
       });
-      const data = await safeReadJson<{ error?: string }>(res);
+      const data = await safeReadJson<{ analysis?: MatchAIAnalysis; error?: string }>(res);
       if (!res.ok) {
         throw new Error(data.error || 'Gagal memproses analisis AI.');
       }
+
+      // If analyzing an uploaded video and Google Drive is connected, auto-save to Google Drive
+      if (aiSourceMode === 'upload' && uploadedMedia && data.analysis && getInMemoryDriveToken()) {
+        try {
+          const driveRes = await uploadAnalysisVideoToDrive({
+            blob: uploadedMedia.file,
+            fileName: `CFL_AI_${uploadedMedia.name}`,
+            description: `${selectedMatch.roundLabel}\n\n${data.analysis.summary}`,
+            sharePublicly: false,
+          });
+          await handleArchiveVideoRecord({
+            id: `va-${Date.now()}`,
+            matchId: selectedMatch.id,
+            focusTeamId: focusTeam?.id,
+            title: `Upload Analisis · ${uploadedMedia.name}`,
+            sourceMode: 'upload',
+            createdAt: new Date().toISOString(),
+            createdByRole: session?.role ?? 'admin',
+            createdByLabel: session?.label ?? 'Analis CFL',
+            summary: data.analysis.summary,
+            tacticalFindings: data.analysis.tacticalFindings ?? [],
+            recommendedFocus: data.analysis.recommendedFocus ?? 'Evaluasi Taktik',
+            liveCaptions: [],
+            driveFileId: driveRes.fileId,
+            driveFileName: driveRes.fileName,
+            driveMimeType: driveRes.mimeType,
+            driveSizeBytes: driveRes.sizeBytes,
+            driveWebViewLink: driveRes.webViewLink,
+            driveWebContentLink: driveRes.webContentLink,
+            driveAccountType: driveRes.accountType,
+            driveAccountName: driveRes.accountName,
+            isShared: false,
+            isPublic: false,
+          });
+          setAiSuccessNote(`Analisis selesai & video tersimpan ke ${driveRes.accountName}.`);
+        } catch (driveErr) {
+          setAiError(
+            driveErr instanceof Error
+              ? `Analisis selesai, namun unggah ke Google Drive gagal: ${driveErr.message}`
+              : 'Analisis selesai, namun unggah ke Google Drive gagal.'
+          );
+        }
+      }
+
       onRefreshState();
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Terjadi kesalahan saat menganalisis laga.');
@@ -433,49 +603,112 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
 
             <div className="min-w-0">
               <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1.5">
-                Unggah Video Klip Laga / Foto Situasi Lapangan (Opsional)
+                Sumber Pengamatan Video
               </label>
-              <label className="w-full min-w-0 flex items-center justify-center gap-2 border border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-3 sm:p-4 text-[11px] sm:text-xs text-slate-600 cursor-pointer bg-slate-50 overflow-hidden">
-                <Upload className="w-4 h-4 text-indigo-600 shrink-0" />
-                <span className="truncate min-w-0">
-                  {uploadedMedia ? `Terpilih: ${uploadedMedia.name}` : 'Pilih Video MP4/WebM atau Foto (Maks 9MB)'}
-                </span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm,image/jpeg,image/png"
-                  onChange={handleMediaFileChange}
-                  className="hidden"
-                />
-              </label>
-              {uploadedMedia && (
+              <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setUploadedMedia(null)}
-                  className="mt-1.5 text-xs text-red-600 hover:underline cursor-pointer"
+                  onClick={() => setAiSourceMode('live_camera')}
+                  className={`px-2 py-1.5 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    aiSourceMode === 'live_camera'
+                      ? 'bg-white text-emerald-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Hapus media terunggah
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Kamera Live</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setAiSourceMode('upload')}
+                  className={`px-2 py-1.5 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    aiSourceMode === 'upload'
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Unggah File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiSourceMode('preset')}
+                  className={`px-2 py-1.5 rounded-md font-semibold inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    aiSourceMode === 'preset'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Film className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Skenario</span>
+                </button>
+              </div>
             </div>
 
-            <div className="min-w-0">
-              <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Atau Pilih Skenario Klip Laga</label>
-              <select
-                value={selectedClipId}
-                onChange={(e) => {
-                  setSelectedClipId(e.target.value);
-                  const found = SAMPLE_CLIPS.find((c) => c.id === e.target.value);
-                  if (found) setTacticalPrompt(found.prompt);
-                }}
-                className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
-              >
-                {SAMPLE_CLIPS.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {aiSourceMode === 'live_camera' && (
+              <LiveCameraObservationBox
+                selectedMatch={selectedMatch}
+                focusTeam={focusTeam}
+                tacticalPrompt={tacticalPrompt}
+                session={session}
+                token={token}
+                liveCaptions={liveCaptions}
+                onAddLiveCaption={handleAddLiveCaption}
+                onClearLiveCaptions={handleClearLiveCaptions}
+                onAnalysisGenerated={handleGenerateAnalysisFromLive}
+                onVideoArchived={handleArchiveVideoRecord}
+              />
+            )}
+
+            {aiSourceMode === 'upload' && (
+              <div className="min-w-0">
+                <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1.5">
+                  Unggah Video Klip Laga / Foto Situasi Lapangan
+                </label>
+                <label className="w-full min-w-0 flex items-center justify-center gap-2 border border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-3 sm:p-4 text-[11px] sm:text-xs text-slate-600 cursor-pointer bg-slate-50 overflow-hidden">
+                  <Upload className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span className="truncate min-w-0">
+                    {uploadedMedia ? `Terpilih: ${uploadedMedia.name}` : 'Pilih Video MP4/WebM atau Foto (Maks 9MB)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,image/jpeg,image/png"
+                    onChange={handleMediaFileChange}
+                    className="hidden"
+                  />
+                </label>
+                {uploadedMedia && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadedMedia(null)}
+                    className="mt-1.5 text-xs text-red-600 hover:underline cursor-pointer"
+                  >
+                    Hapus media terunggah
+                  </button>
+                )}
+              </div>
+            )}
+
+            {aiSourceMode === 'preset' && (
+              <div className="min-w-0">
+                <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Pilih Skenario Klip Laga</label>
+                <select
+                  value={selectedClipId}
+                  onChange={(e) => {
+                    setSelectedClipId(e.target.value);
+                    const found = SAMPLE_CLIPS.find((c) => c.id === e.target.value);
+                    if (found) setTacticalPrompt(found.prompt);
+                  }}
+                  className="w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm bg-white truncate"
+                >
+                  {SAMPLE_CLIPS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="min-w-0">
               <label className="block text-[11px] sm:text-xs font-semibold text-slate-700 mb-1">Fokus Pengamatan Taktik</label>
@@ -486,6 +719,12 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
                 className="w-full rounded-lg border border-slate-300 px-2.5 sm:px-3 py-2 text-xs sm:text-sm"
               />
             </div>
+
+            {aiSuccessNote && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 break-words">
+                {aiSuccessNote}
+              </div>
+            )}
 
             {aiError && (
               <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 break-words">
@@ -500,7 +739,13 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
               className="w-full py-2.5 px-3.5 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="truncate">{aiLoading ? 'Menganalisis Video & Statistik...' : 'Jalankan Analisis Video AI'}</span>
+              <span className="truncate">
+                {aiLoading
+                  ? 'Menganalisis Video & Statistik...'
+                  : aiSourceMode === 'live_camera'
+                  ? 'Buat Laporan Taktik Penuh dari Log Live'
+                  : 'Jalankan Analisis Video AI'}
+              </span>
             </button>
           </div>
 
@@ -618,6 +863,20 @@ export const AnalyticsAndAIView: React.FC<AnalyticsAndAIViewProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {subTab === 'ai_video' && (
+        <DriveVideoArchiveSection
+          records={state.videoAnalyses ?? []}
+          matches={state.matches}
+          teams={state.teams}
+          selectedMatchId={selectedMatch?.id ?? ''}
+          session={session}
+          token={token}
+          onRefreshState={onRefreshState}
+          onCloudUpdateRecord={handleCloudUpdateVideoRecord}
+          onCloudDeleteRecord={handleCloudDeleteVideoRecord}
+        />
       )}
 
       {/* TAB 2: PRO STATS INPUT */}

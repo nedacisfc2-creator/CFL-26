@@ -1,0 +1,265 @@
+import {
+  clearInMemoryDriveSession,
+  getInMemoryDriveProfile,
+  getInMemoryDriveToken,
+  signInForDriveAccess,
+  subscribeDriveAuthChange,
+  type DriveAuthProfile,
+} from '../firebase';
+
+const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
+const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
+const APP_FOLDER_NAME = 'FutsalPro CFL - Analisis Video AI';
+
+export interface DriveUploadResult {
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  webViewLink: string;
+  webContentLink: string;
+  accountType: 'admin' | 'linked';
+  accountName: string;
+}
+
+export {
+  clearInMemoryDriveSession,
+  getInMemoryDriveProfile,
+  getInMemoryDriveToken,
+  signInForDriveAccess,
+  subscribeDriveAuthChange,
+  type DriveAuthProfile,
+};
+
+function requireDriveAccess(): { token: string; profile: DriveAuthProfile } {
+  const token = getInMemoryDriveToken();
+  const profile = getInMemoryDriveProfile();
+  if (!token || !profile) {
+    throw new Error('Google Drive belum terhubung. Silakan hubungkan akun Google Drive terlebih dahulu.');
+  }
+  return { token, profile };
+}
+
+async function parseDriveError(res: Response): Promise<string> {
+  if (res.status === 401) {
+    clearInMemoryDriveSession();
+    return 'Sesi akses Google Drive telah berakhir. Silakan hubungkan ulang akun Google Drive.';
+  }
+  try {
+    const data = (await res.json()) as { error?: { message?: string } };
+    if (data?.error?.message) return data.error.message;
+  } catch {
+    // ignore JSON error
+  }
+  return `Permintaan Google Drive gagal (HTTP ${res.status}).`;
+}
+
+export async function ensureAppDriveFolder(token: string): Promise<string | null> {
+  const q = `name='${APP_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const listRes = await fetch(
+    `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=1`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!listRes.ok) {
+    if (listRes.status === 401) {
+      throw new Error(await parseDriveError(listRes));
+    }
+    return null;
+  }
+  const listJson = (await listRes.json()) as { files?: { id: string; name: string }[] };
+  if (listJson.files && listJson.files.length > 0) {
+    return listJson.files[0].id;
+  }
+
+  const createRes = await fetch(`${DRIVE_API_BASE}/files?fields=id,name`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: APP_FOLDER_NAME,
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
+  });
+  if (!createRes.ok) return null;
+  const created = (await createRes.json()) as { id?: string };
+  return created.id ?? null;
+}
+
+export async function uploadAnalysisVideoToDrive(params: {
+  blob: Blob;
+  fileName: string;
+  description: string;
+  sharePublicly?: boolean;
+}): Promise<DriveUploadResult> {
+  const { token, profile } = requireDriveAccess();
+  const folderId = await ensureAppDriveFolder(token);
+
+  const safeMime = params.blob.type || 'video/webm';
+  const metadata: Record<string, unknown> = {
+    name: params.fileName,
+    description: params.description.slice(0, 1200),
+    mimeType: safeMime,
+  };
+  if (folderId) {
+    metadata.parents = [folderId];
+  }
+
+  const boundary = `cfl_drive_boundary_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const delimiter = `--${boundary}\r\n`;
+  const metadataPart =
+    `${delimiter}` +
+    'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+    `${JSON.stringify(metadata)}\r\n` +
+    `${delimiter}` +
+    `Content-Type: ${safeMime}\r\n\r\n`;
+  const closeDelimiter = `\r\n--${boundary}--`;
+
+  const multipartBody = new Blob([metadataPart, params.blob, closeDelimiter], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+
+  const uploadRes = await fetch(
+    `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,size,webViewLink,webContentLink`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body: multipartBody,
+    }
+  );
+
+  if (!uploadRes.ok) {
+    throw new Error(await parseDriveError(uploadRes));
+  }
+
+  const uploaded = (await uploadRes.json()) as {
+    id: string;
+    name?: string;
+    mimeType?: string;
+    size?: string;
+    webViewLink?: string;
+    webContentLink?: string;
+  };
+
+  let webViewLink = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
+  let webContentLink =
+    uploaded.webContentLink || `https://drive.google.com/uc?export=download&id=${uploaded.id}`;
+
+  if (params.sharePublicly) {
+    try {
+      const shared = await setDriveFilePublicSharing(uploaded.id, true);
+      if (shared.webViewLink) webViewLink = shared.webViewLink;
+      if (shared.webContentLink) webContentLink = shared.webContentLink;
+    } catch {
+      // Keep uploaded file even if permission update requires retry
+    }
+  }
+
+  // Never expose raw email address in shared tournament records; use clean display label
+  const safeName = profile.displayName.includes('@')
+    ? profile.displayName.split('@')[0]
+    : profile.displayName;
+
+  return {
+    fileId: uploaded.id,
+    fileName: uploaded.name || params.fileName,
+    mimeType: uploaded.mimeType || safeMime,
+    sizeBytes: Number(uploaded.size) || params.blob.size,
+    webViewLink,
+    webContentLink,
+    accountType: profile.accountType,
+    accountName:
+      profile.accountType === 'admin'
+        ? `Google Drive Admin (${safeName || 'CFL'})`
+        : `Google Drive Tertaut (${safeName || 'Alternatif'})`,
+  };
+}
+
+export async function setDriveFilePublicSharing(
+  fileId: string,
+  enablePublicShare: boolean
+): Promise<{ webViewLink: string; webContentLink: string; isShared: boolean }> {
+  const { token } = requireDriveAccess();
+
+  if (enablePublicShare) {
+    const permRes = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        role: 'reader',
+        type: 'anyone',
+      }),
+    });
+    if (!permRes.ok) {
+      throw new Error(await parseDriveError(permRes));
+    }
+  } else {
+    const listPermRes = await fetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions?fields=permissions(id,type,role)`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!listPermRes.ok) {
+      throw new Error(await parseDriveError(listPermRes));
+    }
+    const permJson = (await listPermRes.json()) as {
+      permissions?: { id: string; type: string; role: string }[];
+    };
+    for (const p of permJson.permissions ?? []) {
+      if (p.type === 'anyone') {
+        const delRes = await fetch(
+          `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}/permissions/${encodeURIComponent(p.id)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+        if (!delRes.ok && delRes.status !== 404) {
+          throw new Error(await parseDriveError(delRes));
+        }
+      }
+    }
+  }
+
+  const metaRes = await fetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=id,webViewLink,webContentLink`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!metaRes.ok) {
+    return {
+      webViewLink: `https://drive.google.com/file/d/${fileId}/view`,
+      webContentLink: `https://drive.google.com/uc?export=download&id=${fileId}`,
+      isShared: enablePublicShare,
+    };
+  }
+  const meta = (await metaRes.json()) as { webViewLink?: string; webContentLink?: string };
+  return {
+    webViewLink: meta.webViewLink || `https://drive.google.com/file/d/${fileId}/view`,
+    webContentLink:
+      meta.webContentLink || `https://drive.google.com/uc?export=download&id=${fileId}`,
+    isShared: enablePublicShare,
+  };
+}
+
+export async function deleteDriveFile(fileId: string): Promise<void> {
+  const { token } = requireDriveAccess();
+  const res = await fetch(`${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(await parseDriveError(res));
+  }
+}
