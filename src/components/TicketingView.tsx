@@ -8,6 +8,7 @@ import {
   EyeOff,
   Lock,
   QrCode,
+  RefreshCw,
   Search,
   ShoppingBag,
   Ticket as TicketIcon,
@@ -28,7 +29,7 @@ import { downloadTicketsA4Pdf } from '../utils/ticketPdf';
 import emeraldCourtBgUrl from '../assets/images/ticket_bg_template_1796537834658.jpg';
 import { QrCodeSvg } from './QrCodeSvg';
 import { QrCameraScanner } from './QrCameraScanner';
-import { safeReadJson } from '../utils/api';
+import { isApiUnavailableError, isCloudDirectToken, safeReadJson } from '../utils/api';
 
 interface PublicTicketPackage {
   key: string;
@@ -48,7 +49,11 @@ interface TicketingViewProps {
   session: AuthSession | null;
   token: string | null;
   onOpenLogin: () => void;
-  onRefreshState: () => void;
+  onRefreshState: () => void | Promise<void>;
+  cloudConnected?: boolean;
+  cloudSyncing?: boolean;
+  onSyncToCloud?: () => Promise<void>;
+  onCloudSaveState?: (nextState: PublicTournamentState) => Promise<void>;
 }
 
 type MatchTargetMode = 'ALL_PASS' | 'PER_MATCH' | string;
@@ -60,6 +65,10 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   token,
   onOpenLogin,
   onRefreshState,
+  cloudConnected = false,
+  cloudSyncing = false,
+  onSyncToCloud,
+  onCloudSaveState,
 }) => {
   const isStaff = session?.role === 'admin' || session?.role === 'ticketing';
   const isAdmin = session?.role === 'admin';
@@ -101,6 +110,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   const [printAllPages, setPrintAllPages] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [mobileTicketLimit, setMobileTicketLimit] = useState<number>(40);
+  const [isSyncingTickets, setIsSyncingTickets] = useState<boolean>(false);
 
   // Design state (admin & ticketing)
   const makeDefaultShapeStyle = (
@@ -302,18 +312,92 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     return p ? [p] : [];
   }, [ticketPages, safeSelectedPage, printAllPages]);
 
+  const canUseCloudFallback = Boolean(cloudConnected && onCloudSaveState);
+
+  const handleSyncTickets = useCallback(async () => {
+    if (isSyncingTickets) return;
+    setIsSyncingTickets(true);
+    setFeedback(null);
+    try {
+      const hasUnmaskedTickets = state.tickets.some((t) => t.code && !t.code.includes('•'));
+      if (cloudConnected && onSyncToCloud && hasUnmaskedTickets) {
+        await onSyncToCloud();
+      } else if (!isCloudDirectToken(token)) {
+        await fetch('/api/state/pull-cloud', {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        }).catch(() => {});
+      }
+      await Promise.resolve(onRefreshState());
+      setFeedback({
+        ok: true,
+        msg: 'Daftar tiket berhasil disinkronkan untuk semua perangkat (Web, Tablet, dan HP).',
+      });
+    } catch (err) {
+      setFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : 'Gagal menyinkronkan tiket.',
+      });
+    } finally {
+      setIsSyncingTickets(false);
+    }
+  }, [isSyncingTickets, state.tickets, cloudConnected, onSyncToCloud, token, onRefreshState]);
+
   const submitCheckIn = useCallback(
     async (rawCode: string) => {
       const code = rawCode.trim().toUpperCase();
       if (!token || !code) return;
       setIsCheckingIn(true);
       setScanResult(null);
+
+      const fallbackCheckIn = async () => {
+        if (!canUseCloudFallback || !onCloudSaveState) {
+          throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk Check-In.');
+        }
+        const target = state.tickets.find((t) => t.code.toUpperCase() === code);
+        if (!target) {
+          throw new Error(`QR Code "${code}" tidak terdaftar dalam sistem CFL.`);
+        }
+        if (target.status === 'checked_in') {
+          throw new Error(`Tiket ${target.code} sudah digunakan untuk check-in.`);
+        }
+        const nowIso = new Date().toISOString();
+        const updatedTickets = state.tickets.map((t) =>
+          t.id === target.id
+            ? {
+                ...t,
+                buyerName: t.buyerName || 'Penonton On-The-Spot',
+                soldAt: t.soldAt || nowIso,
+                status: 'checked_in' as const,
+                checkedInAt: nowIso,
+              }
+            : t
+        );
+        await onCloudSaveState({ ...state, tickets: updatedTickets });
+        setScanResult({
+          ok: true,
+          msg: `CHECK-IN BERHASIL: ${target.code} (${target.category}) — ${target.buyerName || 'Penonton On-The-Spot'}`,
+        });
+        setScanCode('');
+      };
+
       try {
+        if (isCloudDirectToken(token)) {
+          await fallbackCheckIn();
+          return;
+        }
         const res = await fetch('/api/tickets/checkin', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ code }),
         });
+        if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+          const clonedText = await res.clone().text().catch(() => '');
+          if (!clonedText.includes('tidak terdaftar')) {
+            await fallbackCheckIn();
+            return;
+          }
+        }
         const data = await safeReadJson<{
           error?: string;
           ticket?: { code: string; category: string; buyerName: string };
@@ -329,6 +413,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         setScanCode('');
         onRefreshState();
       } catch (err) {
+        if (isApiUnavailableError(err) && canUseCloudFallback) {
+          try {
+            await fallbackCheckIn();
+            return;
+          } catch (cloudErr) {
+            setScanResult({
+              ok: false,
+              msg: cloudErr instanceof Error ? cloudErr.message : 'Verifikasi QR Code gagal.',
+            });
+            return;
+          }
+        }
         setScanResult({
           ok: false,
           msg: err instanceof Error ? err.message : 'Gagal terhubung ke server saat validasi QR.',
@@ -337,7 +433,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
         setIsCheckingIn(false);
       }
     },
-    [token, onRefreshState]
+    [token, onRefreshState, canUseCloudFallback, onCloudSaveState, state]
   );
 
   const handleCheckInForm = (e: React.FormEvent) => {
@@ -356,12 +452,54 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   const handleSellTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token || !sellingTicket) return;
+
+    const fallbackSell = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan Google Admin untuk menyimpan penjualan.');
+      }
+      const cleanName = buyerName.trim().slice(0, 80);
+      const cleanPhone = buyerPhone.trim().slice(0, 30);
+      if (!cleanName) throw new Error('Nama pembeli tiket wajib diisi.');
+      const nowIso = new Date().toISOString();
+      const nextTickets = state.tickets.map((t) =>
+        t.id === sellingTicket.id
+          ? {
+              ...t,
+              status: 'sold' as const,
+              buyerName: cleanName,
+              buyerPhone: cleanPhone,
+              soldAt: nowIso,
+              soldBy: session?.label || 'Admin Turnamen',
+            }
+          : t
+      );
+      await onCloudSaveState({ ...state, tickets: nextTickets });
+      setFeedback({
+        ok: true,
+        msg: `Tiket ${sellingTicket.code} berhasil terjual kepada ${cleanName}.`,
+      });
+      setSellingTicket(null);
+      setBuyerName('');
+      setBuyerPhone('');
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackSell();
+        return;
+      }
       const res = await fetch(`/api/tickets/${sellingTicket.id}/sell`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ buyerName, buyerPhone }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        const clonedText = await res.clone().text().catch(() => '');
+        if (!clonedText.includes('Tiket tidak ditemukan')) {
+          await fallbackSell();
+          return;
+        }
+      }
       const data = await safeReadJson<{
         error?: string;
         ticket?: { code: string; buyerName: string };
@@ -379,6 +517,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       setBuyerPhone('');
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackSell();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal menjual tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menjual tiket.' });
     }
   };
@@ -395,7 +545,111 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
 
     setIsGenerating(true);
     setFeedback(null);
+
+    const fallbackGenerate = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk membuat batch tiket.');
+      }
+      const qty = Math.max(1, Math.min(200, Math.round(Number(genQty) || 20)));
+      const price =
+        parsedPrice !== undefined && Number.isFinite(parsedPrice)
+          ? Math.round(Math.max(0, Math.min(10_000_000, parsedPrice)))
+          : resolvedCategory === 'VIP Tribun'
+          ? state.settings.ticketPriceVIP
+          : state.settings.ticketPriceRegular;
+
+      let maxSeq = 0;
+      const usedCodes = new Set<string>();
+      for (const t of state.tickets) {
+        usedCodes.add(t.code.toUpperCase());
+        const m = /^CFL26-(\d+)/i.exec(t.code.trim());
+        if (m) {
+          const n = Number(m[1]);
+          if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+        }
+      }
+      let seq = maxSeq + 1;
+      const alloc = () => {
+        let c = '';
+        let s = '';
+        do {
+          s = String(seq).padStart(4, '0');
+          c = `CFL26-${s}`;
+          seq += 1;
+        } while (usedCodes.has(c));
+        usedCodes.add(c);
+        return { code: c, seqStr: s };
+      };
+
+      const created: Ticket[] = [];
+      if (matchScope === 'all_pass') {
+        const seasonDate = state.settings.scheduleStartDate
+          ? `${state.settings.scheduleStartDate} · All Match`
+          : state.settings.season || 'Full Turnamen';
+        for (let i = 0; i < qty; i++) {
+          const { code, seqStr } = alloc();
+          created.push({
+            id: `tkt-${seqStr}-${Math.random().toString(36).slice(2, 6)}`,
+            code,
+            matchId: 'ALL_MATCHES',
+            matchLabel: 'Semua Pertandingan (Tiket Terusan)',
+            matchDate: seasonDate,
+            category: resolvedCategory,
+            price,
+            status: 'available',
+          });
+        }
+      } else if (matchScope === 'per_match') {
+        for (const match of state.matches) {
+          const home = teamMap.get(match.homeTeamId);
+          const away = teamMap.get(match.awayTeamId);
+          for (let i = 0; i < qty; i++) {
+            const { code, seqStr } = alloc();
+            created.push({
+              id: `tkt-${seqStr}-${Math.random().toString(36).slice(2, 6)}`,
+              code,
+              matchId: match.id,
+              matchLabel: `${match.roundLabel} · ${home?.shortName ?? 'HOME'} vs ${away?.shortName ?? 'AWAY'}`,
+              matchDate: `${match.date} · ${match.time}`,
+              category: resolvedCategory,
+              price,
+              status: 'available',
+            });
+          }
+        }
+      } else {
+        const match = state.matches.find((m) => m.id === genMatchTarget);
+        if (!match) throw new Error('Pertandingan tujuan tiket tidak ditemukan.');
+        const home = teamMap.get(match.homeTeamId);
+        const away = teamMap.get(match.awayTeamId);
+        for (let i = 0; i < qty; i++) {
+          const { code, seqStr } = alloc();
+          created.push({
+            id: `tkt-${seqStr}-${Math.random().toString(36).slice(2, 6)}`,
+            code,
+            matchId: match.id,
+            matchLabel: `${match.roundLabel} · ${home?.shortName ?? 'HOME'} vs ${away?.shortName ?? 'AWAY'}`,
+            matchDate: `${match.date} · ${match.time}`,
+            category: resolvedCategory,
+            price,
+            status: 'available',
+          });
+        }
+      }
+
+      const existingClean = state.tickets.filter((t) => t.code && !t.code.includes('•'));
+      await onCloudSaveState({ ...state, tickets: [...existingClean, ...created] });
+      setFeedback({
+        ok: true,
+        msg: `${created.length} tiket baru (${resolvedCategory} · ${formatRupiah(price)}) berhasil dibuat & disinkronkan ke Cloud.`,
+      });
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackGenerate();
+        return;
+      }
       const res = await fetch('/api/tickets/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -407,6 +661,10 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           quantity: genQty,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await fallbackGenerate();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; createdCount?: number }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal membuat batch tiket.' });
@@ -420,6 +678,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       });
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackGenerate();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal membuat batch tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal membuat batch tiket.' });
     } finally {
       setIsGenerating(false);
@@ -430,11 +700,36 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     if (!token) return;
     setIsDeleting(true);
     setFeedback(null);
+
+    const fallbackDeleteSingle = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk menghapus tiket.');
+      }
+      const target = state.tickets.find((t) => t.id === ticketId);
+      await onCloudSaveState({
+        ...state,
+        tickets: state.tickets.filter((t) => t.id !== ticketId),
+      });
+      setConfirmDeleteTicketId(null);
+      setFeedback({ ok: true, msg: `Tiket ${target?.code ?? ''} berhasil dihapus.` });
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackDeleteSingle();
+        return;
+      }
       const res = await fetch(`/api/tickets/${ticketId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        const clonedText = await res.clone().text().catch(() => '');
+        if (!clonedText.includes('Tiket tidak ditemukan')) {
+          await fallbackDeleteSingle();
+          return;
+        }
+      }
       const data = await safeReadJson<{ error?: string; deletedCode?: string }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal menghapus tiket.' });
@@ -444,6 +739,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       setFeedback({ ok: true, msg: `Tiket ${data.deletedCode ?? ''} berhasil dihapus.` });
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackDeleteSingle();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal menghapus tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menghapus tiket.' });
     } finally {
       setIsDeleting(false);
@@ -454,11 +761,32 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     if (!token) return;
     setIsDeleting(true);
     setFeedback(null);
+
+    const fallbackBulkDelete = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk menghapus tiket.');
+      }
+      const nextTickets =
+        scope === 'all' ? [] : state.tickets.filter((t) => t.status !== 'available');
+      const deletedCount = state.tickets.length - nextTickets.length;
+      await onCloudSaveState({ ...state, tickets: nextTickets });
+      setConfirmBulkDelete(null);
+      setFeedback({ ok: true, msg: `${deletedCount} tiket berhasil dihapus dari daftar.` });
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackBulkDelete();
+        return;
+      }
       const res = await fetch(`/api/tickets?scope=${scope}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await fallbackBulkDelete();
+        return;
+      }
       const data = await safeReadJson<{ error?: string; deletedCount?: number }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal menghapus batch tiket.' });
@@ -471,6 +799,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       });
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackBulkDelete();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal menghapus batch tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menghapus batch tiket.' });
     } finally {
       setIsDeleting(false);
@@ -514,7 +854,39 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     const nextShowPrice = override?.showPrice ?? showPriceOnTicket;
     const activeForSave = nextShape === 'wristband' ? wristbandDesign : standardDesign;
 
+    const fallbackSaveDesign = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk menyimpan desain.');
+      }
+      await onCloudSaveState({
+        ...state,
+        settings: {
+          ...state.settings,
+          ticketDesign: {
+            ...state.settings.ticketDesign,
+            ticketShape: nextShape,
+            bgTemplate: activeForSave.bgTemplate,
+            customBgDataUrl: activeForSave.customBgDataUrl ?? '',
+            accentColor: activeForSave.accentColor,
+            textColor: activeForSave.textColor,
+            organizerLabel,
+            standardDesign,
+            wristbandDesign,
+            showPriceOnTicket: nextShowPrice,
+          },
+        },
+      });
+      setFeedback({
+        ok: true,
+        msg: `Desain ${nextShape === 'wristband' ? 'Tiket Gelang (10/Hal A4)' : 'Tiket Standar (20/Hal A4)'} berhasil disimpan ke Cloud.`,
+      });
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackSaveDesign();
+        return;
+      }
       const res = await fetch('/api/tickets/design', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -530,6 +902,10 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           showPriceOnTicket: nextShowPrice,
         }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await fallbackSaveDesign();
+        return;
+      }
       const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal menyimpan desain tiket.' });
@@ -541,6 +917,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       });
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackSaveDesign();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal menyimpan desain tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : 'Gagal menyimpan desain tiket.' });
     }
   };
@@ -581,12 +969,37 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     const nextVisible = !state.settings.ticketingEnabled;
     setTogglingVisibility(true);
     setFeedback(null);
+
+    const fallbackToggleVis = async () => {
+      if (!canUseCloudFallback || !onCloudSaveState) {
+        throw new Error('Server API tidak aktif. Hubungkan akun Google Admin untuk mengubah visibilitas.');
+      }
+      await onCloudSaveState({
+        ...state,
+        settings: { ...state.settings, ticketingEnabled: nextVisible },
+      });
+      setFeedback({
+        ok: true,
+        msg: nextVisible
+          ? 'Halaman Tiket sekarang DITAMPILKAN kembali di menu publik.'
+          : 'Halaman Tiket sekarang DISEMBUNYIKAN dari menu publik (hanya Admin & Petugas Tiket yang dapat mengakses).',
+      });
+    };
+
     try {
+      if (isCloudDirectToken(token)) {
+        await fallbackToggleVis();
+        return;
+      }
       const res = await fetch('/api/tickets/visibility', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ ticketingEnabled: nextVisible }),
       });
+      if ((res.status === 404 || res.status >= 502) && canUseCloudFallback) {
+        await fallbackToggleVis();
+        return;
+      }
       const data = await safeReadJson<{ error?: string }>(res);
       if (!res.ok) {
         setFeedback({ ok: false, msg: data.error || 'Gagal mengubah visibilitas halaman tiket.' });
@@ -600,6 +1013,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
       });
       onRefreshState();
     } catch (err) {
+      if (isApiUnavailableError(err) && canUseCloudFallback) {
+        try {
+          await fallbackToggleVis();
+          return;
+        } catch (cloudErr) {
+          setFeedback({
+            ok: false,
+            msg: cloudErr instanceof Error ? cloudErr.message : 'Gagal mengubah visibilitas halaman tiket.',
+          });
+          return;
+        }
+      }
       setFeedback({
         ok: false,
         msg: err instanceof Error ? err.message : 'Gagal mengubah visibilitas halaman tiket.',
@@ -1319,33 +1744,45 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             </div>
           </div>
 
-          {/* Mobile Quick Jump Bar for Generated Tickets & Design Preview */}
-          <div className="grid grid-cols-2 gap-2 lg:hidden">
+          {/* Mobile Quick Action & Sync Bar */}
+          <div className="grid grid-cols-3 gap-1.5 lg:hidden">
             <button
               type="button"
               onClick={() =>
                 document
-                  .getElementById('generated-tickets-section')
+                  .getElementById('ticket-scanner-section')
                   ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
               }
-              className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
             >
-              <TicketIcon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Tiket Terbit ({state.tickets.length})</span>
+              <QrCode className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">Scan & Buat</span>
             </button>
             <button
               type="button"
               onClick={() => setTab('print_a4')}
-              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
-              <span className="truncate">Lihat Desain Tiket</span>
+              <span className="truncate">Desain A4</span>
+            </button>
+            <button
+              type="button"
+              disabled={isSyncingTickets || cloudSyncing}
+              onClick={() => void handleSyncTickets()}
+              className="px-2 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isSyncingTickets || cloudSyncing ? 'animate-spin' : ''}`} />
+              <span className="truncate">Sinkronkan</span>
             </button>
           </div>
 
           <div className="grid lg:grid-cols-12 gap-3.5 sm:gap-6 items-start">
             {/* QR Code Scanner / Check-In & Batch Generator */}
-            <div className="lg:col-span-5 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
+            <div
+              id="ticket-scanner-section"
+              className="order-2 lg:order-1 lg:col-span-5 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <QrCode className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-700 shrink-0" />
@@ -1509,10 +1946,10 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
               </div>
             </div>
 
-            {/* Ticket Inventory Table (Mobile Card List + Desktop Table) */}
+            {/* Ticket Inventory Table (Mobile Card List + Desktop Table — first on HP & Portrait Tablet) */}
             <div
               id="generated-tickets-section"
-              className="lg:col-span-7 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 sm:space-y-4"
+              className="order-1 lg:order-2 lg:col-span-7 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 sm:space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div className="min-w-0">
@@ -1523,14 +1960,42 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                     Tiket QR aktif siap dijual, dicetak A4, atau dipindai saat masuk arena
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setTab('print_a4')}
-                  className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Eye className="w-3.5 h-3.5" /> Desain & Cetak A4
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSyncingTickets || cloudSyncing}
+                    onClick={() => void handleSyncTickets()}
+                    title="Sinkronkan daftar tiket lintas perangkat"
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingTickets || cloudSyncing ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Sinkronkan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('print_a4')}
+                    className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Desain & Cetak A4
+                  </button>
+                </div>
               </div>
+
+              {state.tickets.length > 0 && state.tickets.every((t) => !t.code || t.code.includes('•')) && (
+                <div className="p-2.5 sm:p-3 rounded-xl border border-amber-200 bg-amber-50 text-[11px] sm:text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Kode QR unik sedang disamarkan pada sesi ini. Klik <strong>Sinkronkan</strong> atau masuk dengan akun Google Admin untuk memuat kode QR lengkap di perangkat ini.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isSyncingTickets || cloudSyncing}
+                    onClick={() => void handleSyncTickets()}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-[11px] cursor-pointer shrink-0"
+                  >
+                    Sinkronkan Sekarang
+                  </button>
+                </div>
+              )}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="relative w-full sm:flex-1 min-w-0">

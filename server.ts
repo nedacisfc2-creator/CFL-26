@@ -247,10 +247,9 @@ function broadcastState(opts?: {
 function applyCloudPublicState(cloudState: PublicTournamentState): void {
   const incomingTickets = Array.isArray(cloudState.tickets) ? cloudState.tickets : [];
   const hasUnmaskedIncoming = incomingTickets.some((t) => t.code && !t.code.includes('•'));
+  const hasUnmaskedLocal = db.state.tickets.some((t) => t.code && !t.code.includes('•'));
   const keepLocalPrivateTickets =
-    Boolean(db.hasCloudPrivateTickets) &&
-    !hasUnmaskedIncoming &&
-    db.state.tickets.some((t) => t.code && !t.code.includes('•'));
+    hasUnmaskedLocal && !hasUnmaskedIncoming && incomingTickets.length > 0;
 
   db.state = {
     settings: {
@@ -656,6 +655,14 @@ async function startServer(): Promise<void> {
 
     const incomingTickets = Array.isArray(cloudState.tickets) ? cloudState.tickets : [];
     const hasUnmaskedTickets = incomingTickets.some((t) => t.code && !t.code.includes('•'));
+    const hasUnmaskedLocal = db.state.tickets.some((t) => t.code && !t.code.includes('•'));
+    const nextTickets = hasUnmaskedTickets
+      ? incomingTickets
+      : incomingTickets.length === 0
+      ? []
+      : hasUnmaskedLocal
+      ? db.state.tickets
+      : incomingTickets;
 
     db.state = {
       settings: {
@@ -673,7 +680,7 @@ async function startServer(): Promise<void> {
       notifications: Array.isArray(cloudState.notifications)
         ? cloudState.notifications
         : db.state.notifications,
-      tickets: hasUnmaskedTickets ? incomingTickets : db.state.tickets,
+      tickets: nextTickets,
       updatedAt: cloudState.updatedAt || new Date().toISOString(),
     };
 

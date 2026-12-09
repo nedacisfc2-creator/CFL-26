@@ -303,8 +303,10 @@ export async function loadTournamentStateFromFirestore(
     let tickets: Ticket[] = [];
     if (includePrivateTickets && auth.currentUser?.emailVerified) {
       try {
-        const ticketsSnap = await getDocs(query(collection(db, 'tickets'), limit(1000)));
-        tickets = ticketsSnap.docs.map((d) => stripCloudMeta(d.data()) as unknown as Ticket);
+        const ticketsSnap = await getDocs(query(collection(db, 'tickets'), limit(2000)));
+        tickets = ticketsSnap.docs
+          .map((d) => stripCloudMeta(d.data()) as unknown as Ticket)
+          .sort((a, b) => a.code.localeCompare(b.code));
       } catch {
         const pkgs = pkgSnap.docs.map((d) => d.data() as TicketPackageSummary);
         tickets = expandTicketPackagesToPublicTickets(pkgs);
@@ -450,11 +452,11 @@ export function subscribeTournamentFirestore(
   if (includePrivateTickets) {
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'tickets'), limit(1000)),
+        query(collection(db, 'tickets'), limit(2000)),
         (snap) => {
-          current.privateTickets = snap.docs.map(
-            (d) => stripCloudMeta(d.data()) as unknown as Ticket
-          );
+          current.privateTickets = snap.docs
+            .map((d) => stripCloudMeta(d.data()) as unknown as Ticket)
+            .sort((a, b) => a.code.localeCompare(b.code));
           emitIfReady();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'tickets')
@@ -524,13 +526,15 @@ export async function syncStateToFirestore(
     enqueueSet('notifications', payload.id, payload);
   }
 
-  const pkgs = buildTicketPackages(nextState.tickets, nowIso);
-  for (const pkg of pkgs) {
-    enqueueSet('ticket_packages', pkg.id, pkg as unknown as Record<string, unknown>);
-  }
-  for (const t of nextState.tickets) {
-    // Only sync actual tickets (never placeholder masked rows)
-    if (t.code && !t.code.includes('•')) {
+  const unmaskedTickets = nextState.tickets.filter((t) => t.code && !t.code.includes('•'));
+  const hasOnlyMaskedTickets = nextState.tickets.length > 0 && unmaskedTickets.length === 0;
+
+  if (!hasOnlyMaskedTickets) {
+    const pkgs = buildTicketPackages(nextState.tickets, nowIso);
+    for (const pkg of pkgs) {
+      enqueueSet('ticket_packages', pkg.id, pkg as unknown as Record<string, unknown>);
+    }
+    for (const t of unmaskedTickets) {
       const payload = toTicketDoc(t, nowIso);
       enqueueSet('tickets', payload.id, payload);
     }
@@ -538,6 +542,12 @@ export async function syncStateToFirestore(
 
   // Detect deleted documents from previously tracked keys
   for (const existingKey of Array.from(syncedFingerprints.keys())) {
+    if (
+      hasOnlyMaskedTickets &&
+      (existingKey.startsWith('tickets/') || existingKey.startsWith('ticket_packages/'))
+    ) {
+      continue;
+    }
     if (!desiredKeys.has(existingKey)) {
       const [col, id] = existingKey.split('/');
       if (col && id) {

@@ -38,6 +38,22 @@ import {
 
 type NavTab = 'home' | 'schedule' | 'gallery' | 'analytics' | 'tickets' | 'portal';
 
+const AUTH_STORAGE_KEY = 'cfl_auth_session_v1';
+
+function readStoredAuth(): { token: string; session: AuthSession } | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { token?: string; session?: AuthSession };
+    if (parsed?.token && parsed?.session?.role) {
+      return { token: parsed.token, session: parsed.session };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [state, setState] = useState<PublicTournamentState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,9 +61,9 @@ export default function App() {
   const [portalSubMode, setPortalSubMode] = useState<'admin' | 'team'>('admin');
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
-  // Bearer token held strictly in React memory
-  const [token, setToken] = useState<string | null>(null);
-  const [session, setSession] = useState<AuthSession | null>(null);
+  const initialAuthRef = useRef(readStoredAuth());
+  const [token, setToken] = useState<string | null>(() => initialAuthRef.current?.token ?? null);
+  const [session, setSession] = useState<AuthSession | null>(() => initialAuthRef.current?.session ?? null);
 
   // Firebase Cloud Auth & Sync state
   const [authReady, setAuthReady] = useState(false);
@@ -66,6 +82,30 @@ export default function App() {
       firebaseUser?.emailVerified &&
       firebaseUser.email?.toLowerCase().trim() === ADMIN_BOOTSTRAP_EMAIL
   );
+
+  // Validate stored non-cloud token on mount so mobile reloads keep valid staff/team logins
+  useEffect(() => {
+    const stored = initialAuthRef.current;
+    if (!stored || isCloudDirectToken(stored.token)) return;
+    let cancelled = false;
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${stored.token}` },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.status === 401) {
+          localStorage.removeItem(AUTH_STORAGE_KEY);
+          setToken(null);
+          setSession(null);
+        }
+      })
+      .catch(() => {
+        // Ignore transient network errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -230,10 +270,23 @@ export default function App() {
       }
 
       if (isVerifiedAdmin && session?.role === 'admin') {
-        lastCloudUpdatedAtRef.current = data.updatedAt;
-        void syncStateToFirestore(data).catch((err) => {
-          console.error('Cloud Firestore auto-sync error:', err);
-        });
+        const hasMaskedOnly =
+          data.tickets.length > 0 && data.tickets.every((t) => !t.code || t.code.includes('•'));
+        if (hasMaskedOnly && token && !isCloudDirectToken(token)) {
+          // Express only holds masked placeholders; heal Express from real Firestore tickets if present
+          void loadTournamentStateFromFirestore(true)
+            .then((cloudFull) => {
+              if (cloudFull && cloudFull.tickets.some((t) => t.code && !t.code.includes('•'))) {
+                return syncExpressFromCloud(cloudFull, token);
+              }
+            })
+            .catch(() => {});
+        } else if (!hasMaskedOnly) {
+          lastCloudUpdatedAtRef.current = data.updatedAt;
+          void syncStateToFirestore(data).catch((err) => {
+            console.error('Cloud Firestore auto-sync error:', err);
+          });
+        }
       }
     } catch (err) {
       if (isApiUnavailableError(err)) {
@@ -244,7 +297,7 @@ export default function App() {
         setLoadError(err instanceof Error ? err.message : 'Koneksi server terganggu.');
       }
     }
-  }, [token, isVerifiedAdmin, session?.role]);
+  }, [token, isVerifiedAdmin, session?.role, syncExpressFromCloud]);
 
   const fetchStateRef = useRef(fetchState);
   fetchStateRef.current = fetchState;
@@ -257,6 +310,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady) return;
     let active = true;
+    const includePrivateTickets = Boolean(isVerifiedAdmin);
     const isAdminSession = isVerifiedAdmin && session?.role === 'admin' && Boolean(token);
 
     (async () => {
@@ -269,7 +323,7 @@ export default function App() {
                 : { updatedAt: '', hasLocalMutations: false }
             )
             .catch(() => ({ updatedAt: '', hasLocalMutations: false })),
-          loadTournamentStateFromFirestore(isAdminSession),
+          loadTournamentStateFromFirestore(includePrivateTickets),
           isAdminSession ? loadAdminAccessAccountsFromFirestore() : Promise.resolve([]),
         ]);
         if (!active) return;
@@ -350,7 +404,7 @@ export default function App() {
       }
     })();
 
-    const unsubscribe = subscribeTournamentFirestore(isAdminSession, (liveCloudState) => {
+    const unsubscribe = subscribeTournamentFirestore(includePrivateTickets, (liveCloudState) => {
       if (!active) return;
       if (liveCloudState.updatedAt === lastCloudUpdatedAtRef.current) {
         return;
@@ -546,6 +600,11 @@ export default function App() {
   const handleAuthSuccess = (newToken: string, newSession: AuthSession) => {
     setToken(newToken);
     setSession(newSession);
+    try {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({ token: newToken, session: newSession }));
+    } catch {
+      // ignore storage restrictions
+    }
     if (newSession.role === 'admin') {
       setActiveTab('portal');
       setPortalSubMode('admin');
@@ -560,6 +619,11 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // ignore storage restrictions
+    }
     setToken(null);
     setSession(null);
     setActiveTab('home');
@@ -775,6 +839,10 @@ export default function App() {
             token={token}
             onOpenLogin={() => setAuthModalOpen(true)}
             onRefreshState={fetchState}
+            cloudConnected={isVerifiedAdmin}
+            cloudSyncing={cloudSyncing}
+            onSyncToCloud={handleManualSyncToCloud}
+            onCloudSaveState={handleCloudAdminSaveState}
           />
         )}
         {activeTab === 'portal' && showPortalNav && (
