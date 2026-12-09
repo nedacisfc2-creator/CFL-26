@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, GitBranch, Printer, Radio, ShieldCheck, Trophy, X } from 'lucide-react';
-import type { Match, PublicTournamentState, TournamentFormat } from '../types';
+import { Calendar, CheckCircle2, Clock, Download, GitBranch, Printer, Radio, ShieldCheck, Trophy, X } from 'lucide-react';
+import type { AuthSession, Match, PublicTournamentState, TournamentFormat } from '../types';
 import { computeMatchEndTime, computeStandings } from '../utils/tournament';
+import { downloadMatchLineupA4Pdf } from '../utils/lineupPdf';
 import { JerseySvg } from './JerseySvg';
 import { TeamLogo } from './TeamLogo';
 
 interface ScheduleAndLineupViewProps {
   state: PublicTournamentState;
+  session?: AuthSession | null;
 }
 
 const FORMAT_LABELS: Record<TournamentFormat, string> = {
@@ -18,9 +20,21 @@ const FORMAT_LABELS: Record<TournamentFormat, string> = {
   custom: 'Format Kustom Panitia',
 };
 
-export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ state }) => {
+export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ state, session }) => {
+  const canViewDsp = Boolean(session && session.role !== 'public');
   const [stageFilter, setStageFilter] = useState<'all' | 'standings' | 'live' | 'results' | 'knockout'>('all');
   const [printMatch, setPrintMatch] = useState<Match | null>(null);
+  const [isExportingLineupPdf, setIsExportingLineupPdf] = useState(false);
+
+  const handleExportLineupPdf = async () => {
+    if (!printMatch || isExportingLineupPdf) return;
+    setIsExportingLineupPdf(true);
+    try {
+      await downloadMatchLineupA4Pdf({ state, match: printMatch });
+    } finally {
+      setIsExportingLineupPdf(false);
+    }
+  };
 
   const isGroupOnly = state.settings.format === 'group_only';
   const isLeagueOnly = state.settings.format === 'league' || state.settings.format === 'round_robin';
@@ -414,13 +428,15 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                         <span className="font-mono tabular-nums">{m.status === 'scheduled' ? '-' : m.awayScore}</span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setPrintMatch(m)}
-                      className="mt-4 w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" /> Pratinjau & Cetak DSP (A4)
-                    </button>
+                    {canViewDsp && (
+                      <button
+                        type="button"
+                        onClick={() => setPrintMatch(m)}
+                        className="mt-4 w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Pratinjau & Cetak DSP (A4)
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -513,19 +529,21 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
                 )}
               </div>
 
-              <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  DSP: {m.homeLineup.starters.length + m.homeLineup.subs.length} vs {m.awayLineup.starters.length + m.awayLineup.subs.length} pemain
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPrintMatch(m)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Daftar Susunan Pemain (A4)
-                </button>
-              </div>
+              {canViewDsp && (
+                <div className="mt-3 sm:mt-4 pt-2.5 sm:pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    DSP: {m.homeLineup.starters.length + m.homeLineup.subs.length} vs {m.awayLineup.starters.length + m.awayLineup.subs.length} pemain
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPrintMatch(m)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Daftar Susunan Pemain (A4)
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
@@ -534,7 +552,7 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
       )}
 
       {/* Printable A4 Lineup Modal */}
-      {printMatch && (
+      {canViewDsp && printMatch && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 md:p-6 overflow-y-auto print:static print:bg-white print:p-0"
           onClick={() => setPrintMatch(null)}
@@ -553,10 +571,12 @@ export const ScheduleAndLineupView: React.FC<ScheduleAndLineupViewProps> = ({ st
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  disabled={isExportingLineupPdf}
+                  onClick={() => void handleExportLineupPdf()}
+                  className="px-3.5 sm:px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Printer className="w-4 h-4" /> Cetak Kertas A4
+                  <Download className={`w-4 h-4 ${isExportingLineupPdf ? 'animate-bounce' : ''}`} />
+                  {isExportingLineupPdf ? 'Menyiapkan PDF...' : 'Export PDF (A4)'}
                 </button>
                 <button
                   type="button"

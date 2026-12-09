@@ -757,7 +757,7 @@ export default function App() {
       {/* Main Content */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 pt-3.5 sm:pt-5 md:pt-6 print:p-0 print:max-w-none">
         {activeTab === 'home' && <PublicHub state={state} onNavigate={setActiveTab} />}
-        {activeTab === 'schedule' && <ScheduleAndLineupView state={state} />}
+        {activeTab === 'schedule' && <ScheduleAndLineupView state={state} session={session} />}
         {activeTab === 'gallery' && <GalleryView state={state} />}
         {activeTab === 'analytics' && canAccessAnalytics && (
           <AnalyticsAndAIView
