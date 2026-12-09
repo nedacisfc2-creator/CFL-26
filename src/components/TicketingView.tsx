@@ -25,6 +25,7 @@ import type {
 } from '../types';
 import { formatRupiah, resizeImageFileToDataUrl } from '../utils/tournament';
 import { downloadTicketsA4Pdf } from '../utils/ticketPdf';
+import emeraldCourtBgUrl from '../assets/images/ticket_bg_template_1796537834658.jpg';
 import { QrCodeSvg } from './QrCodeSvg';
 import { QrCameraScanner } from './QrCameraScanner';
 import { safeReadJson } from '../utils/api';
@@ -99,6 +100,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
   const [selectedPrintPage, setSelectedPrintPage] = useState<number>(1);
   const [printAllPages, setPrintAllPages] = useState<boolean>(false);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [mobileTicketLimit, setMobileTicketLimit] = useState<number>(40);
 
   // Design state (admin & ticketing)
   const makeDefaultShapeStyle = (
@@ -1167,7 +1169,7 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
     }
     if (styleCfg.bgTemplate === 'emerald_court') {
       return {
-        backgroundImage: `url(/src/assets/images/ticket_bg_template_1796537834658.jpg)`,
+        backgroundImage: `url(${emeraldCourtBgUrl})`,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
       };
@@ -1254,20 +1256,20 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             <button
               type="button"
               onClick={() => setTab('sales')}
-              className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center ${
+              className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md cursor-pointer truncate text-center ${
                 tab === 'sales' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
-              Penjualan & Scan QR
+              Penjualan & Tiket ({state.tickets.length})
             </button>
             <button
               type="button"
               onClick={() => setTab('print_a4')}
-              className={`px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap text-center ${
+              className={`px-2 sm:px-3.5 py-2 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md cursor-pointer truncate text-center ${
                 tab === 'print_a4' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
               }`}
             >
-              Desain & Cetak A4 (20)
+              Desain & Cetak A4
             </button>
           </div>
         </div>
@@ -1315,6 +1317,30 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                 {formatRupiah(stats.revenue)}
               </p>
             </div>
+          </div>
+
+          {/* Mobile Quick Jump Bar for Generated Tickets & Design Preview */}
+          <div className="grid grid-cols-2 gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById('generated-tickets-section')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className="px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <TicketIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Tiket Terbit ({state.tickets.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('print_a4')}
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">Lihat Desain Tiket</span>
+            </button>
           </div>
 
           <div className="grid lg:grid-cols-12 gap-3.5 sm:gap-6 items-start">
@@ -1484,20 +1510,47 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
             </div>
 
             {/* Ticket Inventory Table (Mobile Card List + Desktop Table) */}
-            <div className="lg:col-span-7 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+            <div
+              id="generated-tickets-section"
+              className="lg:col-span-7 min-w-0 w-full bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-3.5 sm:p-5 space-y-3 sm:space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                    Daftar Tiket yang Sudah Di-Generate ({filteredTickets.length})
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-slate-500">
+                    Tiket QR aktif siap dijual, dicetak A4, atau dipindai saat masuk arena
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('print_a4')}
+                  className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Desain & Cetak A4
+                </button>
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="relative w-full sm:flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setMobileTicketLimit(40);
+                    }}
                     placeholder="Cari kode QR, kategori, atau pembeli..."
                     className="w-full min-w-0 rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-xs"
                   />
                 </div>
                 <select
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as 'all' | Ticket['status'])}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as 'all' | Ticket['status']);
+                    setMobileTicketLimit(40);
+                  }}
                   className="w-full sm:w-auto rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white"
                 >
                   <option value="all">Semua Status ({state.tickets.length})</option>
@@ -1570,112 +1623,123 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
               )}
 
               {/* Mobile Compact Ticket Card List (< sm) */}
-              <div className="sm:hidden max-h-[440px] overflow-y-auto space-y-2 pr-0.5">
+              <div className="sm:hidden space-y-2">
                 {filteredTickets.length === 0 ? (
                   <p className="py-6 text-center text-xs text-slate-400">
                     Belum ada tiket sesuai filter. Gunakan panel atas untuk generate batch tiket baru.
                   </p>
                 ) : (
-                  filteredTickets.map((t) => (
-                    <div
-                      key={t.id}
-                      className="border border-slate-200 rounded-xl p-2.5 bg-slate-50/50 space-y-1.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono font-bold text-slate-900 truncate">{t.code}</span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
-                              t.status === 'checked_in'
-                                ? 'bg-emerald-100 text-emerald-800'
+                  <>
+                    {filteredTickets.slice(0, mobileTicketLimit).map((t) => (
+                      <div
+                        key={t.id}
+                        className="border border-slate-200 rounded-xl p-2.5 bg-slate-50/60 space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono font-bold text-slate-900 truncate">{t.code}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                t.status === 'checked_in'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : t.status === 'sold'
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : 'bg-slate-200/80 text-slate-700'
+                              }`}
+                            >
+                              {t.status === 'checked_in'
+                                ? 'Check-In'
                                 : t.status === 'sold'
-                                ? 'bg-indigo-100 text-indigo-800'
-                                : 'bg-slate-200/80 text-slate-700'
-                            }`}
-                          >
-                            {t.status === 'checked_in'
-                              ? 'Check-In'
-                              : t.status === 'sold'
-                              ? 'Terjual'
-                              : 'Tersedia'}
+                                ? 'Terjual'
+                                : 'Tersedia'}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
+                            {formatRupiah(t.price)}
                           </span>
                         </div>
-                        <span className="font-mono text-[11px] font-bold text-emerald-700 shrink-0">
-                          {formatRupiah(t.price)}
-                        </span>
-                      </div>
 
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <div className="min-w-0">
-                          <p className="font-semibold text-slate-800 truncate">
-                            {t.category} · <span className="font-normal text-slate-600">{t.matchLabel}</span>
-                          </p>
-                          {(t.buyerName || t.buyerPhone) && (
-                            <p className="text-[10px] text-slate-500 truncate mt-0.5">
-                              {t.buyerName || '-'}
-                              {t.buyerPhone ? ` · ${t.buyerPhone}` : ''}
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 truncate">
+                              {t.category} · <span className="font-normal text-slate-600">{t.matchLabel}</span>
                             </p>
-                          )}
-                        </div>
+                            {(t.buyerName || t.buyerPhone) && (
+                              <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                                {t.buyerName || '-'}
+                                {t.buyerPhone ? ` · ${t.buyerPhone}` : ''}
+                              </p>
+                            )}
+                          </div>
 
-                        <div className="shrink-0 flex items-center gap-1">
-                          {confirmDeleteTicketId === t.id ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => void handleDeleteSingleTicket(t.id)}
-                                className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                Hapus
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteTicketId(null)}
-                                className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-600 text-[11px] font-semibold cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setPreviewTicket(t)}
-                                title="Lihat QR Code"
-                                className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </button>
-                              {t.status === 'available' && (
+                          <div className="shrink-0 flex items-center gap-1">
+                            {confirmDeleteTicketId === t.id ? (
+                              <>
                                 <button
                                   type="button"
-                                  onClick={() => setSellingTicket(t)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
+                                  disabled={isDeleting}
+                                  onClick={() => void handleDeleteSingleTicket(t.id)}
+                                  className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
                                 >
-                                  Jual
+                                  Hapus
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (t.status === 'available') {
-                                    void handleDeleteSingleTicket(t.id);
-                                  } else {
-                                    setConfirmDeleteTicketId(t.id);
-                                  }
-                                }}
-                                title="Hapus Tiket"
-                                className="p-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTicketId(null)}
+                                  className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-600 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewTicket(t)}
+                                  title="Lihat QR Code"
+                                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {t.status === 'available' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSellingTicket(t)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Jual
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (t.status === 'available') {
+                                      void handleDeleteSingleTicket(t.id);
+                                    } else {
+                                      setConfirmDeleteTicketId(t.id);
+                                    }
+                                  }}
+                                  title="Hapus Tiket"
+                                  className="p-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))
+                    ))}
+                    {filteredTickets.length > mobileTicketLimit && (
+                      <button
+                        type="button"
+                        onClick={() => setMobileTicketLimit((n) => n + 40)}
+                        className="w-full py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        Tampilkan lebih banyak ({filteredTickets.length - mobileTicketLimit} tiket lainnya)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -1831,6 +1895,139 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
                 {isExportingPdf ? 'Menyiapkan PDF...' : 'Download PDF'}
               </button>
             </div>
+
+            {/* Live Single-Ticket Design Preview (always visible immediately on HP) */}
+            {(() => {
+              const sampleTicket: Ticket = state.tickets[0] ?? {
+                id: 'sample_preview',
+                code: 'CFL26-0001',
+                matchId: 'ALL_MATCHES',
+                matchLabel: state.matches[0]
+                  ? `${teamMap.get(state.matches[0].homeTeamId)?.shortName ?? 'HOME'} vs ${
+                      teamMap.get(state.matches[0].awayTeamId)?.shortName ?? 'AWAY'
+                    }`
+                  : 'Semua Pertandingan',
+                matchDate: state.matches[0]?.date || '2026-12-12',
+                category: 'Reguler',
+                price: state.settings.ticketPriceRegular || 10000,
+                status: 'available',
+              };
+              return (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 sm:p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-800">
+                      Pratinjau Desain Tiket Aktif ({ticketShape === 'wristband' ? 'Gelang Wristband' : 'Kartu Standar'})
+                    </p>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      {state.tickets.length > 0
+                        ? `Total ${state.tickets.length} tiket terbit`
+                        : 'Contoh tampilan (belum ada tiket terbit)'}
+                    </span>
+                  </div>
+
+                  {ticketShape === 'wristband' ? (
+                    <div
+                      className="relative rounded-lg overflow-hidden border border-dashed border-slate-400 flex items-stretch min-h-[68px] max-w-2xl mx-auto"
+                      style={{
+                        ...getTicketBgStyle(wristbandDesign),
+                        color: wristbandDesign.textColor,
+                      }}
+                    >
+                      <div className="absolute inset-0 bg-slate-950/45 pointer-events-none" />
+                      <div className="relative z-10 w-8 sm:w-14 shrink-0 border-r border-dashed border-white/40 bg-black/25 flex items-center justify-center">
+                        <span className="font-mono text-[6px] sm:text-[7px] font-bold tracking-wider uppercase opacity-80">
+                          REKAT
+                        </span>
+                      </div>
+                      <div className="relative z-10 flex-1 flex items-center justify-between gap-2.5 px-2.5 sm:px-3.5 py-1.5 min-w-0">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[7px] font-extrabold uppercase shrink-0 leading-none"
+                              style={{ backgroundColor: wristbandDesign.accentColor, color: '#0f172a' }}
+                            >
+                              {shortCategoryBadge(sampleTicket.category)}
+                            </span>
+                            <p className="text-[7px] sm:text-[8px] font-bold tracking-wider uppercase opacity-90 truncate leading-none">
+                              {organizerLabel || state.settings.name}
+                            </p>
+                          </div>
+                          <p className="font-display font-extrabold text-[11px] sm:text-xs leading-tight truncate">
+                            {sampleTicket.matchLabel}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[8px] sm:text-[9px] font-mono">
+                            <span className="opacity-90">{sampleTicket.matchDate}</span>
+                            <span className="opacity-60">·</span>
+                            <span className="font-extrabold">{sampleTicket.code}</span>
+                            {showPriceOnTicket && (
+                              <>
+                                <span className="opacity-60">·</span>
+                                <span className="px-1.5 py-0.5 rounded bg-white/90 text-emerald-800 font-bold leading-none">
+                                  {sampleTicket.price === 0 ? 'GRATIS' : formatRupiah(sampleTicket.price)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="bg-white rounded p-1 shrink-0 shadow-sm">
+                          <QrCodeSvg value={sampleTicket.code} size={52} />
+                        </div>
+                      </div>
+                      <div className="relative z-10 w-8 sm:w-14 shrink-0 border-l border-dashed border-white/40 bg-black/25 flex items-center justify-center">
+                        <span className="font-mono text-[6px] sm:text-[7px] font-bold tracking-wider uppercase opacity-80">
+                          LIPAT
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className="relative rounded-xl overflow-hidden border border-dashed border-slate-400 flex flex-col justify-between p-2.5 w-48 sm:w-52 min-h-[190px] mx-auto"
+                      style={{
+                        ...getTicketBgStyle(standardDesign),
+                        color: standardDesign.textColor,
+                      }}
+                    >
+                      <div className="absolute inset-0 bg-slate-950/50 pointer-events-none" />
+                      <div className="relative z-10 flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <p className="text-[7px] font-bold tracking-wider uppercase opacity-85 truncate leading-none">
+                            {organizerLabel || state.settings.name} · {sampleTicket.matchDate}
+                          </p>
+                          <p className="font-display font-extrabold text-[10px] leading-tight mt-0.5 truncate">
+                            {sampleTicket.matchLabel}
+                          </p>
+                        </div>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[7px] font-extrabold uppercase shrink-0 leading-none"
+                          style={{ backgroundColor: standardDesign.accentColor, color: '#0f172a' }}
+                        >
+                          {shortCategoryBadge(sampleTicket.category)}
+                        </span>
+                      </div>
+                      <div className="relative z-10 flex-1 mt-1.5 bg-white rounded-lg px-2 py-1.5 flex flex-col items-center justify-between shadow-sm">
+                        <div className="flex-1 w-full flex items-center justify-center">
+                          <QrCodeSvg value={sampleTicket.code} size={100} />
+                        </div>
+                        <div className="w-full flex items-center justify-between gap-1 pt-1 border-t border-slate-100 text-slate-900">
+                          <span
+                            className={`font-mono text-[9px] font-extrabold leading-none truncate ${
+                              showPriceOnTicket ? '' : 'w-full text-center'
+                            }`}
+                          >
+                            {sampleTicket.code}
+                          </span>
+                          {showPriceOnTicket && (
+                            <span className="font-mono text-[8.5px] font-bold text-emerald-700 leading-none shrink-0">
+                              {sampleTicket.price === 0 ? 'GRATIS' : formatRupiah(sampleTicket.price)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Ticket Shape Selector: Standard vs Wristband */}
             <div className="space-y-2">
@@ -2075,10 +2272,18 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
           {/* A4 Pages Preview & Print Target */}
           {pagesToRender.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl sm:rounded-2xl p-5 sm:p-8 text-center text-xs sm:text-sm text-slate-500 no-print">
-              Belum ada tiket untuk dicetak. Silakan buat batch tiket terlebih dahulu pada tab Penjualan & Scan QR.
+              Belum ada tiket untuk dicetak. Silakan buat batch tiket terlebih dahulu pada tab Penjualan & Tiket.
             </div>
           ) : ticketShape === 'wristband' ? (
-            <div className="sm:overflow-x-auto pb-2 sm:pb-4 print:overflow-visible">
+            <div className="space-y-3 sm:overflow-x-auto pb-2 sm:pb-4 print:overflow-visible">
+              <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+                <span className="font-display font-bold text-slate-900">
+                  Pratinjau Lembar Cetak A4 — Tiket Gelang ({pagesToRender.length} Hal)
+                </span>
+                <span className="font-mono text-[11px] text-emerald-700 font-semibold">
+                  {state.tickets.length} tiket terbit
+                </span>
+              </div>
               {pagesToRender.map((pageTickets, pageIdx) => (
                 <div
                   key={pageIdx}
@@ -2162,7 +2367,15 @@ export const TicketingView: React.FC<TicketingViewProps> = ({
               ))}
             </div>
           ) : (
-            <div className="sm:overflow-x-auto pb-2 sm:pb-4 print:overflow-visible">
+            <div className="space-y-3 sm:overflow-x-auto pb-2 sm:pb-4 print:overflow-visible">
+              <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+                <span className="font-display font-bold text-slate-900">
+                  Pratinjau Lembar Cetak A4 — Tiket Standar ({pagesToRender.length} Hal)
+                </span>
+                <span className="font-mono text-[11px] text-emerald-700 font-semibold">
+                  {state.tickets.length} tiket terbit
+                </span>
+              </div>
               {pagesToRender.map((pageTickets, pageIdx) => (
                 <div
                   key={pageIdx}
